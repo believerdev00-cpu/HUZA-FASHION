@@ -1,0 +1,382 @@
+// Huza Fashion — database schema
+//
+// PRIVACY RULE: personal details live ONLY in the tables under
+// "PERSONAL DATA" below. The deletion job (src/lib/privacy/purge.ts) removes
+// them after delivery or cancellation. Every other table must stay free of
+// names, phone numbers, emails, addresses and client measurements, so that
+// reports keep working after deletion. Any NEW table that holds contact
+// details (notification logs, webhook logs, ...) must be added to purge.ts.
+//
+// Some rules Prisma cannot express (CHECK constraints, triggers, row-level
+// security) are in prisma/migrations/*_db_rules/migration.sql.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // URLs are set in prisma.config.ts (CLI) and src/lib/db.ts (app runtime).
+}
+
+// ════════ STAFF — the only people who log in ════════
+
+enum StaffRole {
+  DIRECTOR
+  TAILOR
+  SALES
+  DELIVERY
+}
+
+model StaffUser {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         StaffRole
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  deliveries       Order[]   @relation("AssignedDelivery")
+  paymentsRecorded Payment[]
+}
+
+// ════════ COLLECTION ════════
+
+enum Audience {
+  WOMEN
+  MEN
+  CHILDREN
+}
+
+enum OutfitStatus {
+  DRAFT
+  PUBLISHED
+  HIDDEN
+}
+
+/// Which measurements an outfit type uses (all values in cm).
+/// LOCKED once any outfit uses it: a database trigger refuses changes to
+/// `fields`. To change the fields, create a new version (same name,
+/// version + 1) — see src/lib/collection/templates.ts.
+model MeasurementTemplate {
+  id        String   @id @default(cuid())
+  name      String   // "Dress", "Shirt", "Trousers", "Suit"
+  version   Int      @default(1)
+  fields    Json     // ordered: [{ "key": "bust", "label": "Bust" }, ...]
+  retired   Boolean  @default(false) // hidden from "new outfit" once a newer version exists
+  createdAt DateTime @default(now())
+  outfits   Outfit[]
+
+  @@unique([name, version])
+}
+
+model Occasion {
+  id      String   @id @default(cuid())
+  name    String   @unique // "Wedding", "Office", "Ceremony"
+  slug    String   @unique
+  outfits Outfit[]
+}
+
+model Outfit {
+  id          String       @id @default(cuid())
+  slug        String       @unique
+  name        String
+  description String
+  fabric      String
+  audience    Audience
+  priceRwf    Int          // RWF has no decimals
+  status      OutfitStatus @default(DRAFT)
+  featured    Boolean      @default(false)
+  sortOrder   Int          @default(0)
+  /// Cannot change while the outfit has measurement sets (database trigger).
+  templateId  String
+  template    MeasurementTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  occasions   Occasion[]
+  photos      OutfitPhoto[]
+  sets        MeasurementSet[]
+  requestedGroups RequestedMeasurementGroup[]
+  orderItems  OrderItem[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([status, audience])
+}
+
+model OutfitPhoto {
+  id          String @id @default(cuid())
+  outfitId    String
+  outfit      Outfit @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  storagePath String // public bucket "outfits"
+  alt         String
+  width       Int
+  height      Int
+  sortOrder   Int    @default(0)
+}
+
+model MeasurementSet {
+  id             String   @id @default(cuid())
+  outfitId       String
+  outfit         Outfit   @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  label          String   // "A", "B", "C"
+  measurements   Json     // { "bust": 92, "waist": 74, ... } keys from the outfit's template
+  /// On sale right now; held pieces are already subtracted. DB CHECK >= 0.
+  stockAvailable Int      @default(0)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  reservations StockReservation[]
+  orderItems   OrderItem[]
+  fromRequest  RequestedMeasurementGroup? // set when made via "Add as new measurement set"
+
+  @@unique([outfitId, label])
+}
+
+// ════════ REQUESTED MEASUREMENTS — anonymous demand counter ════════
+// No link to any order or person, so the deletion job never touches it.
+
+model RequestedMeasurementGroup {
+  id               String    @id @default(cuid())
+  outfitId         String
+  outfit           Outfit    @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  measurements     Json      // reference values; requests within the margin join this group
+  requestCount     Int       @default(0)
+  firstRequestedAt DateTime  @default(now())
+  lastRequestedAt  DateTime  @default(now())
+  alertSentAt      DateTime? // threshold alert already sent
+  addedAsSetId     String?   @unique
+  addedAsSet       MeasurementSet? @relation(fields: [addedAsSetId], references: [id], onDelete: SetNull)
+  months           RequestedMeasurementMonth[]
+
+  @@index([outfitId, requestCount])
+}
+
+/// Monthly counts, so the admin can sort by "recent" as well as "total".
+model RequestedMeasurementMonth {
+  groupId String
+  group   RequestedMeasurementGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  month   DateTime @db.Date // first day of the month
+  count   Int      @default(0)
+
+  @@id([groupId, month])
+}
+
+// ════════ ORDERS — kept permanently (no personal details here) ════════
+
+enum OrderType {
+  READY_MADE
+  MADE_TO_MEASURE
+  CUSTOM_DESIGN
+}
+
+enum OrderStatus {
+  RECEIVED
+  PRICE_SENT // custom design only: Huza has quoted, waiting for the 50%
+  BEING_SEWN
+  READY
+  ON_THE_WAY
+  DELIVERED
+  CANCELLED
+}
+
+enum CancelReason {
+  STAFF            // cancelled by staff in the admin
+  REFUSED_AT_DOOR  // cash-on-delivery refused at delivery
+  QUOTE_EXPIRED    // custom-design price not accepted in time
+  HOLD_EXPIRED     // unconfirmed ready-made order, stock hold ran out
+}
+
+enum PaymentMethod {
+  MTN_MOMO
+  AIRTEL_MONEY
+  CARD
+  CASH_ON_DELIVERY
+}
+
+model Order {
+  id               String        @id @default(cuid())
+  trackingCode     String        @unique // random, e.g. "HZ-7KQM-3XPD-9TWR" — never sequential
+  type             OrderType
+  status           OrderStatus   @default(RECEIVED)
+  paymentMethod    PaymentMethod?
+  currency         String        @default("RWF")
+  subtotalRwf      Int?          // null until Huza prices a custom design
+  deliveryFeeRwf   Int           @default(0)
+  totalRwf         Int?
+  amountPaidRwf    Int           @default(0) // updated in the same transaction as each Payment
+  depositPercent   Int           // copied from Settings when the order is placed
+  deliveryZoneId   String?
+  deliveryZone     DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  deliveryZoneName String?       // snapshot, survives zone edits
+  assignedToId     String?
+  assignedTo       StaffUser?    @relation("AssignedDelivery", fields: [assignedToId], references: [id], onDelete: SetNull)
+  readyDate        DateTime?     @db.Date
+  confirmedAt      DateTime?     // COD confirmed by staff, or first successful online payment
+  priceSentAt      DateTime?
+  deliveredAt      DateTime?
+  cancelledAt      DateTime?
+  cancelReason     CancelReason?
+  personalDataDeletedAt DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  items        OrderItem[]
+  payments     Payment[]
+  reservations StockReservation[]
+  personal     OrderPersonalData?
+  designPhotos CustomDesignPhoto[]
+
+  @@index([type, status])
+  @@index([createdAt])
+  @@index([personalDataDeletedAt, status])
+}
+
+/// One line per outfit. Several items per order allows phase-3 group orders.
+model OrderItem {
+  id               String          @id @default(cuid())
+  orderId          String
+  order            Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  outfitId         String?
+  outfit           Outfit?         @relation(fields: [outfitId], references: [id], onDelete: SetNull)
+  measurementSetId String?         // ready-made only
+  measurementSet   MeasurementSet? @relation(fields: [measurementSetId], references: [id], onDelete: SetNull)
+  outfitName       String          // snapshots: reports survive outfit edits or removal
+  setLabel         String?
+  fabric           String?
+  quantity         Int             @default(1)
+  unitPriceRwf     Int?
+
+  measurements OrderItemMeasurement? // personal, deleted
+}
+
+// ════════ PERSONAL DATA — everything here is deleted after delivery ════════
+// Keep this list in sync with src/lib/privacy/purge.ts.
+
+model OrderPersonalData {
+  orderId String  @id
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  name    String
+  phone   String  // E.164, e.g. +250788123456 — checked with trackingCode on lookup
+  email   String?
+  address String
+  notes   String? // delivery notes, custom-design notes
+}
+
+model OrderItemMeasurement {
+  orderItemId String    @id
+  item        OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  values      Json      // the client's own measurements
+}
+
+model CustomDesignPhoto {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  storagePath String   // PRIVATE bucket "custom-designs"; the file is deleted too
+  createdAt   DateTime @default(now())
+}
+
+// ════════ STOCK HOLDS ════════
+
+enum ReservationStatus {
+  HELD      // stock taken off sale, waiting for payment or COD confirmation
+  CONFIRMED // paid or confirmed — no longer expires
+  RELEASED  // returned to stock (expired or order cancelled)
+}
+
+model StockReservation {
+  id               String            @id @default(cuid())
+  orderId          String
+  order            Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  measurementSetId String
+  measurementSet   MeasurementSet    @relation(fields: [measurementSetId], references: [id], onDelete: Restrict)
+  quantity         Int
+  status           ReservationStatus @default(HELD)
+  expiresAt        DateTime
+  resolvedAt       DateTime?
+  createdAt        DateTime          @default(now())
+
+  @@index([status, expiresAt])
+  @@index([orderId])
+  @@index([measurementSetId, status])
+}
+
+// ════════ PAYMENTS ════════
+
+enum PaymentKind {
+  FULL
+  DEPOSIT
+  BALANCE
+  REFUND
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// Never store raw provider payloads here: they can contain the payer's phone.
+model Payment {
+  id           String        @id @default(cuid())
+  orderId      String
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  kind         PaymentKind
+  method       PaymentMethod
+  provider     String        // "manual" | "flutterwave" | "paypack"
+  providerRef  String?
+  amountRwf    Int
+  status       PaymentStatus @default(PENDING)
+  recordedById String?       // staff who marked cash as paid
+  recordedBy   StaffUser?    @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime      @default(now())
+  paidAt       DateTime?
+
+  @@unique([provider, providerRef])
+  @@index([orderId])
+}
+
+// ════════ DELIVERY, SETTINGS, RATE LIMIT ════════
+
+model DeliveryZone {
+  id     String  @id @default(cuid())
+  name   String  @unique
+  feeRwf Int
+  active Boolean @default(true)
+  orders Order[]
+}
+
+/// Single row (id = 1). Every number the director can change.
+model Settings {
+  id                        Int             @id @default(1)
+  depositPercent            Int             @default(50)
+  fitMarginCm               Float           @default(2)
+  requestGroupMarginCm      Float           @default(2)
+  requestAlertThreshold     Int             @default(5)
+  stockHoldHours            Int             @default(48)
+  personalDataRetentionDays Int             @default(30)
+  quoteExpiryDays           Int             @default(14) // unaccepted custom quotes auto-cancel
+  enabledPaymentMethods     PaymentMethod[] @default([CASH_ON_DELIVERY])
+  businessName              String          @default("Huza Fashion")
+  whatsappNumber            String?
+  phone                     String?
+  email                     String?
+  address                   String?
+  openingHours              String?
+  updatedAt                 DateTime        @updatedAt
+}
+
+/// Fixed-window counters for rate limiting (tracking lookup, staff login,
+/// upload slots). Keys contain only HMAC hashes, never a raw IP or email.
+/// Old rows are deleted by the daily cron job.
+model RateLimitBucket {
+  key         String
+  windowStart DateTime
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+}

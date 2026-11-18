@@ -1,0 +1,121 @@
+// Unit tests that need no database or network.  npm test
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import sharp from "sharp";
+import { generateTrackingCode, normalizeTrackingCode } from "@/lib/orders/tracking-code";
+import { normalizePhone } from "@/lib/phone";
+import { detectImageKind, InvalidPhotoError, sanitizePhoto } from "@/lib/storage/custom-design-photos";
+import { measurementsSchema, templateFieldsSchema } from "@/lib/collection/templates";
+import { can } from "@/lib/auth/permissions";
+
+describe("tracking codes", () => {
+  it("have the HZ-XXXX-XXXX-XXXX format without look-alike characters", () => {
+    for (let i = 0; i < 1000; i++) {
+      assert.match(generateTrackingCode(), /^HZ-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/);
+    }
+  });
+
+  it("don't repeat", () => {
+    const codes = new Set(Array.from({ length: 20000 }, generateTrackingCode));
+    assert.equal(codes.size, 20000);
+  });
+
+  it("normalise what clients type", () => {
+    const code = generateTrackingCode();
+    assert.equal(normalizeTrackingCode(code.toLowerCase().replaceAll("-", " ")), code);
+    assert.equal(normalizeTrackingCode(code.slice(3)), code);
+    assert.equal(normalizeTrackingCode("HZ-0000-0000-0000"), null); // 0 is not in the alphabet
+    assert.equal(normalizeTrackingCode("HZ-ABC"), null);
+  });
+});
+
+describe("phone numbers", () => {
+  it("normalise Rwandan numbers to E.164", () => {
+    assert.equal(normalizePhone("0788 123 456"), "+250788123456");
+    assert.equal(normalizePhone("+250 788 123 456"), "+250788123456");
+    assert.equal(normalizePhone("250788123456"), "+250788123456");
+    assert.equal(normalizePhone("12345"), null);
+  });
+});
+
+describe("custom-design photo sanitising", () => {
+  async function jpegWithGps(width: number, height: number, orientation = 1) {
+    return sharp({ create: { width, height, channels: 3, background: { r: 200, g: 80, b: 40 } } })
+      .jpeg()
+      .withExif({
+        IFD0: { Make: "TestPhone", Model: "Secret Model" },
+        IFD3: { GPSLatitudeRef: "S", GPSLatitude: "1/1 56/1 0/1", GPSLongitudeRef: "E", GPSLongitude: "30/1 3/1 0/1" },
+      })
+      .withMetadata({ orientation }) // withExif can't set Orientation; this can
+      .toBuffer();
+  }
+
+  it("removes EXIF, including GPS, and re-encodes to WebP", async () => {
+    const input = await jpegWithGps(800, 600);
+    const before = await sharp(input).metadata();
+    assert.ok(before.exif && before.exif.toString("latin1").includes("TestPhone"), "test image should carry EXIF");
+
+    const out = await sanitizePhoto(input);
+    const after = await sharp(out.data).metadata();
+    assert.equal(after.format, "webp");
+    assert.equal(after.exif, undefined);
+    assert.equal(after.xmp, undefined);
+    assert.equal(after.iptc, undefined);
+    assert.ok(!out.data.toString("latin1").includes("TestPhone"));
+    assert.ok(!out.data.toString("latin1").includes("Secret Model"));
+  });
+
+  it("applies the EXIF orientation before dropping it", async () => {
+    const out = await sanitizePhoto(await jpegWithGps(400, 200, 6)); // 6 = rotate 90°
+    assert.deepEqual([out.width, out.height], [200, 400]);
+  });
+
+  it("shrinks large photos to 2000 px on the longest side", async () => {
+    const big = await sharp({ create: { width: 4000, height: 3000, channels: 3, background: "#888" } }).png().toBuffer();
+    const out = await sanitizePhoto(big);
+    assert.deepEqual([out.width, out.height], [2000, 1500]);
+  });
+
+  it("checks the real file type, not the name", async () => {
+    assert.equal(detectImageKind(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>")), null);
+    await assert.rejects(sanitizePhoto(Buffer.from("%PDF-1.7 not an image at all")), InvalidPhotoError);
+    const gif = await sharp({ create: { width: 10, height: 10, channels: 3, background: "#000" } }).gif().toBuffer();
+    await assert.rejects(sanitizePhoto(gif), InvalidPhotoError);
+  });
+
+  it("rejects files over 10 MB and corrupt images", async () => {
+    await assert.rejects(sanitizePhoto(Buffer.alloc(10 * 1024 * 1024 + 1, 0xff)), /larger than 10 MB/);
+    const corrupt = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100, 7)]);
+    await assert.rejects(sanitizePhoto(corrupt), InvalidPhotoError);
+  });
+});
+
+describe("measurement templates", () => {
+  const fields = templateFieldsSchema.parse([
+    { key: "bust", label: "Bust" },
+    { key: "waist", label: "Waist" },
+  ]);
+
+  it("require exactly the template's measurements", () => {
+    const schema = measurementsSchema(fields);
+    assert.ok(schema.safeParse({ bust: 90, waist: 70 }).success);
+    assert.ok(!schema.safeParse({ bust: 90 }).success);
+    assert.ok(!schema.safeParse({ bust: 90, waist: 70, hips: 100 }).success);
+    assert.ok(!schema.safeParse({ bust: -1, waist: 70 }).success);
+  });
+
+  it("reject duplicate keys", () => {
+    assert.ok(!templateFieldsSchema.safeParse([{ key: "a", label: "A" }, { key: "a", label: "B" }]).success);
+  });
+});
+
+describe("staff permissions", () => {
+  it("follow the brief's roles", () => {
+    assert.ok(can("DIRECTOR", "manageSettings"));
+    assert.ok(!can("TAILOR", "viewClientContact"));
+    assert.ok(can("TAILOR", "viewClientMeasurements"));
+    assert.ok(!can("DELIVERY", "viewClientMeasurements"));
+    assert.ok(can("DELIVERY", "markDelivered"));
+    assert.ok(!can("SALES", "manageCollection"));
+  });
+});

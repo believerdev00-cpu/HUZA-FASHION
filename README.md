@@ -1,0 +1,129 @@
+# Huza Fashion
+
+The Huza Fashion website. Clients browse Huza's Collection and order ready-made, made-to-measure or custom-design outfits **without an account**. Staff manage the Collection and orders in `/admin`.
+
+**Stack:** Next.js 16 (App Router, TypeScript), Tailwind CSS 4, Prisma 7 on Supabase Postgres, Supabase Storage, and Auth.js v5 for staff login only. It's hosted on Vercel, but nothing in the code depends on Vercel.
+
+## Setup
+
+Requirements: Node.js 20.19 or newer, and a Supabase project.
+
+```bash
+npm install                 # also generates the Prisma client
+cp .env.example .env        # then fill in the values (see comments in the file)
+npm run db:deploy           # apply migrations to the database in DIRECT_URL
+npm run db:seed             # sample outfits + the first director account
+npm run setup:storage       # create the two storage buckets with their limits
+npm run dev                 # http://localhost:3000 — staff: /admin
+```
+
+In the Supabase dashboard, also **turn off the Data API** (Project Settings → Data API), or at least remove `public` from its exposed schemas. The app never uses it. The migrations already enable row-level security with no policies on every table, as a second lock.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` / `npm start` | Production build / server |
+| `npm run typecheck` | TypeScript check |
+| `npm run lint` | ESLint |
+| `npm test` | Unit tests. Database tests also run when `TEST_DATABASE_URL` points at a local database |
+| `npm run db:migrate` | Create a new migration after editing `prisma/schema.prisma` (development) |
+| `npm run db:deploy` | Apply migrations (production) |
+| `npm run db:seed` | Sample data and the director account |
+
+### Running the database tests locally
+
+The tests **wipe the database** they run on, so they refuse anything that isn't `localhost`.
+
+```bash
+npx prisma dev -n huza-test -d                                   # local Postgres, prints a postgres://localhost URL
+DIRECT_URL="<that url>" npx prisma migrate deploy
+TEST_DATABASE_URL="<that url>" npm test
+```
+
+## Folder structure
+
+```
+prisma/
+  schema.prisma          database design
+  migrations/            *_init (generated) and *_db_rules (hand-written: CHECKs, triggers, RLS)
+  seed.ts                placeholder outfits, templates, zones, settings, director
+scripts/setup-storage.ts creates the Supabase buckets
+src/
+  app/(shop)/            client pages (Home for now; Collection, Outfit, Custom Order, Track in step 2–3)
+  app/admin/             staff area (login and a placeholder dashboard)
+  app/api/auth/          Auth.js
+  app/api/cron/          daily and release-holds jobs
+  app/api/uploads/       signed upload URLs for custom-design photos
+  lib/auth/              login, roles and permissions, requireStaff()
+  lib/orders/            tracking codes, stock holds and cancellation
+  lib/privacy/purge.ts   personal-data deletion
+  lib/payments/          provider interface (Flutterwave or Paypack plugs in here)
+  lib/storage/           Supabase Storage wrapper, photo sanitising
+  lib/jobs/              the daily maintenance job
+  proxy.ts               redirects /admin to the login page when there is no session
+tests/                   unit and database tests
+```
+
+## Privacy and data-deletion rules
+
+The site has **no client accounts, profiles or order history per person**. Clients give only the details needed for one order.
+
+### What is deleted and what is kept
+
+The deletion job deletes a client's personal details once an order has been **delivered or cancelled** for `Settings.personalDataRetentionDays` (30 days by default; the director can change it).
+
+| Deleted (personal data) | Kept permanently (for reports) |
+|---|---|
+| Name, phone, email, exact address, notes (`OrderPersonalData`) | Order, tracking code, type, status, dates |
+| The client's own measurements (`OrderItemMeasurement`) | Outfit, measurement set, quantity, prices |
+| Custom-design photos: the rows **and** the files (`CustomDesignPhoto`) | Amount paid, payment method, payments |
+| | Delivery zone (not the address) |
+| | Requested-measurement counts (anonymous) |
+
+The rules behind this:
+
+1. **Personal data lives only in the three tables above.** Every other table must stay free of names, phone numbers, emails, addresses and client measurements, so reports keep working after deletion.
+2. **Any future table that holds contact details or other personal data must be added to the deletion job** in `src/lib/privacy/purge.ts`. Examples: notification logs, webhook logs, message queues, or payment-provider payloads. Prefer storing only the `orderId` in such tables. Don't store raw payment-provider payloads at all, because they often contain the payer's phone number.
+3. **Files are deleted before rows.** If storage fails, the rows stay and the next run retries, so no file is ever orphaned.
+4. **Requested measurements are anonymous counts** (`RequestedMeasurementGroup`). They aren't linked to any order or person, so the deletion job never touches them.
+5. **Once the details are deleted, tracking stops working.** The tracking lookup needs the phone number, which is gone.
+
+### Other privacy and safety rules
+
+- **Tracking codes** (`HZ-XXXX-XXXX-XXXX`) are random, not sequential: about 59 bits of randomness. A lookup needs the code **plus** the order's phone number and is rate limited.
+- **Rate limits** are stored in Postgres (`RateLimitBucket`) and cover the tracking lookup, staff login (per IP and per email) and upload URLs. Only HMAC hashes are stored, never a raw IP or email. Old rows are deleted daily.
+- **Custom-design photos** are uploaded to a **private** bucket through one-time signed upload URLs. The bucket limits files to JPEG, PNG, WebP or HEIC, up to 10 MB. On submit, each photo's real type is checked from its bytes. It is then re-encoded to WebP at most 2000 px, which strips all EXIF, GPS, XMP and IPTC metadata, and the original is deleted. Abandoned uploads are deleted after one hour. Staff see photos only through signed links that expire after a few minutes.
+- **Staff roles** (director, tailor, sales, delivery) are enforced on the server in `src/lib/auth/permissions.ts`. Tailors never see addresses or phone numbers, and delivery staff never see measurements.
+- **The Supabase Data API is locked down.** Every table has row-level security on, with no policies. **Every new migration that creates a table must also run `ALTER TABLE "<name>" ENABLE ROW LEVEL SECURITY;`**. A test checks this.
+
+## Stock rules
+
+- A ready-made order **reserves** stock straight away. A single conditional `UPDATE ... WHERE stockAvailable >= quantity` makes this race-safe, so two clients can never buy the last piece. A database CHECK keeps stock from going below 0.
+- An unconfirmed hold expires after `Settings.stockHoldHours` (48 h by default). When a hold expires, the order is cancelled and the stock goes back on sale.
+- Payment, or staff confirming a cash-on-delivery order, makes the hold **confirmed**, and it no longer expires.
+- **Any cancellation** returns the stock of **every** reservation on the order, held or confirmed, in one transaction. That includes staff cancelling, a cash order refused at the door, an expired quote or an expired hold. Cancelling twice does nothing the second time. Delivered orders can't be cancelled.
+- **Measurement templates are locked** once an outfit uses them. A database trigger enforces this. Changing a template's fields creates a new version, and an outfit can't switch template while it has measurement sets.
+
+## Scheduled jobs
+
+These are plain URLs protected by `Authorization: Bearer $CRON_SECRET`, so any scheduler can call them.
+
+| Route | Does | Schedule |
+|---|---|---|
+| `/api/cron/daily` | Releases expired holds, expires unaccepted quotes, deletes personal data, deletes abandoned uploads and old rate-limit rows | Daily |
+| `/api/cron/release-holds` | Releases expired holds only | Daily on Vercel Hobby. Every 15–60 min on Pro or another scheduler |
+
+`vercel.json` sets these up on Vercel. Holds are also released on demand for a set before it is shown or sold, so stock isn't stuck between runs.
+
+## Hosting
+
+The app is developed on Vercel Hobby. Hobby **doesn't allow commercial use**, so the project moves to **Vercel Pro before launch**. The app stays portable: it uses no Vercel KV, Blob, Edge Config or other Vercel-only features. Rate limiting uses Postgres, files use Supabase Storage, and cron jobs are plain URLs. Any Node.js host that runs `next start` works.
+
+## Still to decide (from the planning brief)
+
+- Online payment provider: Flutterwave or Paypack (MTN MoMo, Airtel Money, card). The interface is in `src/lib/payments/types.ts`.
+- Delivery zones and fees. The seed uses placeholders.
+- The measurements used for each outfit type. The seed templates are placeholders, editable as new versions.
+- Which proposed features to keep.
