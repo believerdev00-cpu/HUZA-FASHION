@@ -1,12 +1,20 @@
-// Sample data for development: measurement templates, occasions, delivery
-// zones, settings, outfits with measurement sets, and the first director.
-// Everything here is a PLACEHOLDER until Huza sends real outfits, prices,
-// measurements and zones. Safe to run more than once (upserts).
+// Database seed, in two parts.
 //
-//   npx prisma db seed
+//   npm run db:seed          BASE data, safe for production: settings,
+//                            measurement templates, occasions and the first
+//                            director account.
+//   npm run db:seed:sample   BASE + SAMPLE data for development: placeholder
+//                            delivery zones and outfits with sizes and stock.
+//                            Refused unless the database is on this computer,
+//                            so fake outfits can never go live.
+//
+// Both only ADD missing rows: existing rows are never changed or deleted
+// (upserts with an empty update). Note that rows staff deleted (an occasion,
+// a sample outfit or size) come back on the next run.
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
+import { refuseNonLocalUrl, refuseNonLoopbackServer } from "@/lib/local-db-guard";
 import { measurementsSchema, parseTemplateFields, type TemplateFields } from "@/lib/collection/templates";
 import { Audience, OutfitStatus, StaffRole } from "@/generated/prisma/enums";
 
@@ -159,7 +167,22 @@ const OUTFITS: SeedOutfit[] = [
 ];
 
 async function main() {
+  const sample = process.argv.includes("--sample");
   const prisma = db();
+  if (sample) {
+    // Same two locks as the database tests: the URL, then the real server.
+    let refused = refuseNonLocalUrl(process.env.DATABASE_URL ?? "", "DATABASE_URL");
+    if (!refused) {
+      const [row] = await prisma.$queryRaw<{ addr: string | null }[]>`SELECT inet_server_addr()::text AS addr`;
+      refused = refuseNonLoopbackServer(row?.addr ?? null);
+    }
+    if (refused) {
+      throw new Error(
+        `Refusing to add SAMPLE outfits and zones: ${refused}. Sample data is for a local database only. ` +
+          "For production, run `npm run db:seed` (base data only).",
+      );
+    }
+  }
 
   await prisma.settings.upsert({
     where: { id: 1 },
@@ -181,6 +204,37 @@ async function main() {
     await prisma.occasion.upsert({ where: { slug: o.slug }, update: {}, create: o });
   }
 
+  if (sample) await seedSample(templateIds);
+
+  const email = process.env.SEED_DIRECTOR_EMAIL?.trim().toLowerCase();
+  const password = process.env.SEED_DIRECTOR_PASSWORD;
+  if (email && password) {
+    if (password.length < 12) throw new Error("SEED_DIRECTOR_PASSWORD must be at least 12 characters.");
+    await prisma.staffUser.upsert({
+      where: { email },
+      update: {},
+      create: {
+        email,
+        name: process.env.SEED_DIRECTOR_NAME?.trim() || "Director",
+        role: StaffRole.DIRECTOR,
+        passwordHash: await bcrypt.hash(password, 12),
+      },
+    });
+    console.log(`Director account ready: ${email}`);
+  } else {
+    console.log("SEED_DIRECTOR_EMAIL / SEED_DIRECTOR_PASSWORD not set: no director account created.");
+  }
+
+  console.log(
+    sample
+      ? `Seeded base data + SAMPLE data: ${OUTFITS.length} outfits, ${ZONES.length} zones.`
+      : `Seeded base data: settings, ${Object.keys(TEMPLATES).length} templates, ${OCCASIONS.length} occasions. No sample outfits or zones.`,
+  );
+}
+
+/** Placeholder zones and outfits. Only for a local development database. */
+async function seedSample(templateIds: Record<string, string>) {
+  const prisma = db();
   for (const z of ZONES) {
     await prisma.deliveryZone.upsert({ where: { name: z.name }, update: {}, create: z });
   }
@@ -217,27 +271,6 @@ async function main() {
       });
     }
   }
-
-  const email = process.env.SEED_DIRECTOR_EMAIL?.trim().toLowerCase();
-  const password = process.env.SEED_DIRECTOR_PASSWORD;
-  if (email && password) {
-    if (password.length < 12) throw new Error("SEED_DIRECTOR_PASSWORD must be at least 12 characters.");
-    await prisma.staffUser.upsert({
-      where: { email },
-      update: {},
-      create: {
-        email,
-        name: process.env.SEED_DIRECTOR_NAME?.trim() || "Director",
-        role: StaffRole.DIRECTOR,
-        passwordHash: await bcrypt.hash(password, 12),
-      },
-    });
-    console.log(`Director account ready: ${email}`);
-  } else {
-    console.log("SEED_DIRECTOR_EMAIL / SEED_DIRECTOR_PASSWORD not set: no director account created.");
-  }
-
-  console.log(`Seeded ${OUTFITS.length} outfits, ${Object.keys(TEMPLATES).length} templates, ${ZONES.length} zones.`);
 }
 
 main()

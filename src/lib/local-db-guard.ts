@@ -1,5 +1,7 @@
-// Safety guard for the database tests: they TRUNCATE every table, so they must
-// never run against Supabase or any other real database.
+// Guard for code that erases a database or fills it with fake data: the
+// database tests TRUNCATE every table, and `npm run db:seed:sample` adds
+// placeholder outfits. Such code must never run against Supabase or any other
+// real database.
 //
 // Two checks:
 // 1. Before connecting: the URL, parsed exactly as the Postgres driver parses
@@ -13,19 +15,19 @@ import { parse } from "pg-connection-string";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 /** Returns null when the URL is safe, otherwise the reason it is refused. */
-export function refuseNonLocalUrl(url: string): string | null {
+export function refuseNonLocalUrl(url: string, name = "TEST_DATABASE_URL"): string | null {
   let parsed;
   try {
     parsed = parse(url);
   } catch {
-    return "TEST_DATABASE_URL is not a valid connection URL";
+    return `${name} is not a valid connection URL`;
   }
   const query = new URLSearchParams(url.split("?")[1] ?? "");
   for (const key of ["host", "hostaddr", "socket"]) {
-    if (query.has(key)) return `TEST_DATABASE_URL must not set ?${key}= (it overrides the host)`;
+    if (query.has(key)) return `${name} must not set ?${key}= (it overrides the host)`;
   }
   if (!parsed.host || !LOOPBACK_HOSTS.has(parsed.host.toLowerCase())) {
-    return `TEST_DATABASE_URL host is "${parsed.host ?? ""}", not localhost`;
+    return `${name} host is "${parsed.host ?? ""}", not localhost`;
   }
   return null;
 }

@@ -12,7 +12,8 @@ Requirements: Node.js 20.19 or newer, and a Supabase project.
 npm install                 # also generates the Prisma client
 cp .env.example .env        # then fill in the values (see comments in the file)
 npm run db:deploy           # apply migrations to the database in DIRECT_URL
-npm run db:seed             # sample outfits + the first director account
+npm run db:seed             # base data + the first director account (safe for production)
+npm run db:seed:sample      # LOCAL database only: also sample outfits and delivery zones
 npm run setup:storage       # create the two storage buckets with their limits
 npm run dev                 # http://localhost:3000 — staff: /admin
 ```
@@ -30,7 +31,8 @@ In the Supabase dashboard, also **turn off the Data API** (Project Settings → 
 | `npm test` | Unit tests. Database tests also run when `TEST_DATABASE_URL` points at a local database |
 | `npm run db:migrate` | Create a new migration after editing `prisma/schema.prisma` (development) |
 | `npm run db:deploy` | Apply migrations (production) |
-| `npm run db:seed` | Sample data and the director account |
+| `npm run db:seed` | Base data: settings, measurement templates, occasions, director account. Safe for production; only adds missing rows, never changes or deletes |
+| `npm run db:seed:sample` | Base data + placeholder outfits and delivery zones. Refused unless the database is on this computer |
 
 ### Running the database tests locally
 
@@ -128,13 +130,14 @@ The app is developed on Vercel Hobby. Hobby **doesn't allow commercial use**, so
 The build reads the Collection from the database, so the database must be ready **before** the first deploy.
 
 1. In Supabase: create the project, then turn off the Data API (see Setup).
-2. On your computer, with `.env` pointing at that Supabase project: `npm run db:deploy`, `npm run db:seed`, `npm run setup:storage`.
+2. On your computer, with `.env` pointing at that Supabase project: `npm run db:deploy`, `npm run db:seed` (base data only, no fake outfits), `npm run setup:storage`. Never run `npm run db:migrate` or `db:seed:sample` against Supabase.
 3. In Vercel → Project → Settings → Environment Variables, add `DATABASE_URL` (pooled, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET` and `CRON_SECRET`. `DIRECT_URL` is only needed where migrations run.
 4. Deploy. After every later change to `prisma/schema.prisma`, run `npm run db:deploy` **before** pushing.
 
 ## Still to decide (from the planning brief)
 
 - Online payment provider: Flutterwave or Paypack (MTN MoMo, Airtel Money, card). The interface is in `src/lib/payments/types.ts`.
-- Delivery zones and fees. The seed uses placeholders.
+- Delivery zones and fees. Only the sample seed has placeholders; production starts with none.
 - The measurements used for each outfit type. The seed templates are placeholders, editable as new versions.
+- **Body or garment measurements.** The site tells clients to measure their BODY (lengths: to where the garment should end), and the size table says each size lists the body measurements it is made for. Huza must enter ready sizes the same way, or "fits you" will be wrong. To confirm with Huza; the wording is in `src/lib/collection/measure-hints.ts` and `src/app/(shop)/find-my-fit/fit-form.tsx`.
 - Which proposed features to keep.

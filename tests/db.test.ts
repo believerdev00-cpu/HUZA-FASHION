@@ -1,14 +1,14 @@
 // Database tests for stock holds, cancellation, template locks, personal-data
 // deletion and rate limiting. They run only when TEST_DATABASE_URL points at
 // a LOCAL, disposable database — they delete everything in it. Any other
-// database is refused with an error (see tests/local-db-guard.ts). Example:
+// database is refused with an error (see src/lib/local-db-guard.ts). Example:
 //
 //   npx prisma dev -n huza-test -d          (prints a postgres://localhost URL)
 //   DIRECT_URL=<that url> npx prisma migrate deploy
 //   TEST_DATABASE_URL=<that url> npm test
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { refuseNonLocalUrl, refuseNonLoopbackServer } from "./local-db-guard";
+import { refuseNonLocalUrl, refuseNonLoopbackServer } from "@/lib/local-db-guard";
 
 const url = process.env.TEST_DATABASE_URL;
 if (url) {

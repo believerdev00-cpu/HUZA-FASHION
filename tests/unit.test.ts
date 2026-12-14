@@ -8,7 +8,7 @@ import { detectImageKind, InvalidPhotoError, sanitizePhoto } from "@/lib/storage
 import { measurementsSchema, templateFieldsSchema } from "@/lib/collection/templates";
 import { can } from "@/lib/auth/permissions";
 import { matchSets, sanitizeProfile } from "@/lib/collection/fit";
-import { refuseNonLocalUrl, refuseNonLoopbackServer } from "./local-db-guard";
+import { refuseNonLocalUrl, refuseNonLoopbackServer } from "@/lib/local-db-guard";
 
 describe("tracking codes", () => {
   it("have the HZ-XXXX-XXXX-XXXX format without look-alike characters", () => {

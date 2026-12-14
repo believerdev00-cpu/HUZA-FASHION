@@ -37,7 +37,7 @@ export function SizePicker({
       <h2 id="sizes" className="font-semibold">
         Ready sizes
       </h2>
-      <p className="mt-1 text-sm text-muted">All measurements in cm (garment measurements).</p>
+      <p className="mt-1 text-sm text-muted">Body measurements each size is made for, in cm.</p>
 
       {sets.length === 0 ? (
         <p className="mt-3 text-sm text-muted">No ready sizes yet: this outfit is sewn in your measurements.</p>

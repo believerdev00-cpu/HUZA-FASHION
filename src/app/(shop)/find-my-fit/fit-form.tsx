@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { isValidCm, type FitField, type FitProfile } from "@/lib/collection/fit";
 import { useFitProfile } from "@/components/use-fit-profile";
+import { measureHint } from "@/lib/collection/measure-hints";
 
 type Template = { name: string; fields: FitField[] };
 
@@ -19,10 +20,16 @@ export function FitForm({ templates, fitMarginCm }: { templates: Template[]; fit
 
   return (
     <>
-      <p className="mt-6 text-sm text-muted">
-        Measure the garment type you want, in centimetres. A ready size fits when every measurement is within{" "}
-        {formatCm(fitMarginCm)} of yours.
-      </p>
+      <div className="mt-6 grid gap-2 text-sm">
+        <p>
+          <strong>Measure your body, not your clothes.</strong> Use a soft tape measure over light clothing, snug but
+          not tight. For lengths, measure to where you want the garment to end.
+        </p>
+        <p className="text-muted">
+          Fill in only the garment types you want. A ready size fits when every measurement is within{" "}
+          {formatCm(fitMarginCm)} of yours.
+        </p>
+      </div>
       <div className="mt-6 grid gap-6">
         {templates.map((t) => (
           // Remounted after "Clear" so the inputs empty too.
@@ -88,13 +95,15 @@ function TemplateForm({
         {template.name}
         {complete && <span className="ml-2 text-xs font-normal text-brand">Complete</span>}
       </h2>
-      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-3 grid gap-4 sm:grid-cols-2">
         {template.fields.map((f) => {
           const bad = invalid.some((x) => x.key === f.key);
+          const hint = measureHint(template.name, f.key);
           return (
-            <label key={f.key} className="grid gap-1 text-sm">
-              <span className="text-muted">{f.label}</span>
-              <span className="flex items-center rounded-md border border-border bg-background focus-within:border-foreground">
+            <label key={f.key} className="grid content-start gap-1 text-sm">
+              <span className="font-medium">{f.label}</span>
+              {hint && <span className="text-xs text-muted">{hint}</span>}
+              <span className="flex max-w-40 items-center rounded-md border border-border bg-background focus-within:border-foreground">
                 <input
                   inputMode="decimal"
                   autoComplete="off"

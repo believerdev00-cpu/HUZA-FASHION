@@ -13,6 +13,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:sample": "prisma db seed -- --sample",
     "setup:storage": "tsx scripts/setup-storage.ts"
   },
   "dependencies": {
