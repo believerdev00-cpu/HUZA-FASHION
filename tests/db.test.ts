@@ -1,17 +1,23 @@
 // Database tests for stock holds, cancellation, template locks, personal-data
 // deletion and rate limiting. They run only when TEST_DATABASE_URL points at
-// a LOCAL, disposable database — they delete everything in it. Example:
+// a LOCAL, disposable database — they delete everything in it. Any other
+// database is refused with an error (see tests/local-db-guard.ts). Example:
 //
 //   npx prisma dev -n huza-test -d          (prints a postgres://localhost URL)
 //   DIRECT_URL=<that url> npx prisma migrate deploy
 //   TEST_DATABASE_URL=<that url> npm test
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
+import { refuseNonLocalUrl, refuseNonLoopbackServer } from "./local-db-guard";
 
 const url = process.env.TEST_DATABASE_URL;
-const isLocal = !!url && /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
+if (url) {
+  const refused = refuseNonLocalUrl(url);
+  // Throw instead of skipping: a wrong URL must fail loudly, never pass quietly.
+  if (refused) throw new Error(`Refusing to run the database tests: ${refused}. They erase every table.`);
+}
 
-describe("database rules", { skip: !isLocal && "set TEST_DATABASE_URL to a local database to run" }, () => {
+describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local database to run" }, () => {
   // Loaded lazily so the unit tests run without a database.
   let m: Awaited<ReturnType<typeof load>>;
   async function load() {
@@ -31,9 +37,18 @@ describe("database rules", { skip: !isLocal && "set TEST_DATABASE_URL to a local
   const DAY = 24 * 60 * 60 * 1000;
   let templateId: string;
   let outfitId: string;
+  let serverVerifiedLocal = false;
 
   before(async () => {
     m = await load();
+    // Second lock, before anything is erased: ask Postgres where it really is.
+    const [row] = await m.db().$queryRaw<{ addr: string | null }[]>`SELECT inet_server_addr()::text AS addr`;
+    const refused = refuseNonLoopbackServer(row?.addr ?? null);
+    if (refused) {
+      await m.db().$disconnect();
+      throw new Error(`Refusing to run the database tests: ${refused}. They erase every table.`);
+    }
+    serverVerifiedLocal = true;
   });
 
   after(async () => {
@@ -41,6 +56,7 @@ describe("database rules", { skip: !isLocal && "set TEST_DATABASE_URL to a local
   });
 
   beforeEach(async () => {
+    if (!serverVerifiedLocal) throw new Error("Database not verified as local: not erasing anything.");
     const db = m.db();
     await db.$executeRawUnsafe(`
       TRUNCATE "Payment", "StockReservation", "CustomDesignPhoto", "OrderItemMeasurement",

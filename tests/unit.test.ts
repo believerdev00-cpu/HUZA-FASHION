@@ -8,6 +8,7 @@ import { detectImageKind, InvalidPhotoError, sanitizePhoto } from "@/lib/storage
 import { measurementsSchema, templateFieldsSchema } from "@/lib/collection/templates";
 import { can } from "@/lib/auth/permissions";
 import { matchSets, sanitizeProfile } from "@/lib/collection/fit";
+import { refuseNonLocalUrl, refuseNonLoopbackServer } from "./local-db-guard";
 
 describe("tracking codes", () => {
   it("have the HZ-XXXX-XXXX-XXXX format without look-alike characters", () => {
@@ -162,5 +163,34 @@ describe("find my fit", () => {
       Dress: { bust: 92 },
     });
     assert.deepEqual(sanitizeProfile("nope"), {});
+  });
+});
+
+describe("database test guard", () => {
+  it("accepts only this computer", () => {
+    assert.equal(refuseNonLocalUrl("postgres://postgres:postgres@localhost:51214/template1?sslmode=disable"), null);
+    assert.equal(refuseNonLocalUrl("postgresql://u:p@127.0.0.1:5432/db"), null);
+    assert.equal(refuseNonLocalUrl("postgresql://u:p@[::1]:5432/db"), null);
+  });
+
+  it("refuses Supabase and look-alikes", () => {
+    for (const url of [
+      "postgresql://postgres.ref:pw@aws-0-eu-west-1.pooler.supabase.com:6543/postgres",
+      "postgresql://u:p@localhost.evil.example:5432/db",
+      "postgresql://u:p@localhost:5432/db?host=db.ref.supabase.co", // the driver would connect to Supabase
+      "postgresql://u:p@localhost:5432/db?hostaddr=10.0.0.5",
+      "postgresql://u:p%40localhost%2F@db.ref.supabase.co:5432/db", // "@localhost/" hidden in the password
+      "not a url",
+    ]) {
+      assert.notEqual(refuseNonLocalUrl(url), null, url);
+    }
+  });
+
+  it("refuses a server that is not on this computer (tunnels)", () => {
+    assert.equal(refuseNonLoopbackServer(null), null); // Unix socket
+    assert.equal(refuseNonLoopbackServer("127.0.0.1/32"), null);
+    assert.equal(refuseNonLoopbackServer("::1/128"), null);
+    assert.notEqual(refuseNonLoopbackServer("10.0.12.7/32"), null);
+    assert.notEqual(refuseNonLoopbackServer("54.12.3.4"), null);
   });
 });
