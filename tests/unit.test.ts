@@ -7,6 +7,7 @@ import { normalizePhone } from "@/lib/phone";
 import { detectImageKind, InvalidPhotoError, sanitizePhoto } from "@/lib/storage/custom-design-photos";
 import { measurementsSchema, templateFieldsSchema } from "@/lib/collection/templates";
 import { can } from "@/lib/auth/permissions";
+import { matchSets, sanitizeProfile } from "@/lib/collection/fit";
 
 describe("tracking codes", () => {
   it("have the HZ-XXXX-XXXX-XXXX format without look-alike characters", () => {
@@ -117,5 +118,49 @@ describe("staff permissions", () => {
     assert.ok(!can("DELIVERY", "viewClientMeasurements"));
     assert.ok(can("DELIVERY", "markDelivered"));
     assert.ok(!can("SALES", "manageCollection"));
+  });
+});
+
+describe("find my fit", () => {
+  const fields = [
+    { key: "bust", label: "Bust" },
+    { key: "waist", label: "Waist" },
+  ];
+  const sets = [
+    { label: "A", measurements: { bust: 86, waist: 68 } },
+    { label: "B", measurements: { bust: 92, waist: 74 } },
+    { label: "C", measurements: { bust: 93, waist: 75 } },
+  ];
+
+  it("needs every measurement of the template", () => {
+    const r = matchSets({ Dress: { bust: 92 } }, "Dress", fields, sets, 2);
+    assert.deepEqual(r, { kind: "incomplete", missing: [{ key: "waist", label: "Waist" }] });
+  });
+
+  it("compares per template name, not across templates", () => {
+    const r = matchSets({ Shirt: { bust: 92, waist: 74 } }, "Dress", fields, sets, 2);
+    assert.equal(r.kind, "incomplete");
+  });
+
+  it("matches sets within the margin, closest first", () => {
+    assert.deepEqual(matchSets({ Dress: { bust: 92.8, waist: 74.8 } }, "Dress", fields, sets, 2), {
+      kind: "fits",
+      labels: ["C", "B"],
+    });
+    assert.deepEqual(matchSets({ Dress: { bust: 90, waist: 72 } }, "Dress", fields, sets, 2), {
+      kind: "fits",
+      labels: ["B"],
+    });
+  });
+
+  it("requires EVERY measurement to be within the margin", () => {
+    assert.deepEqual(matchSets({ Dress: { bust: 92, waist: 80 } }, "Dress", fields, sets, 2), { kind: "none" });
+  });
+
+  it("drops malformed saved data", () => {
+    assert.deepEqual(sanitizeProfile({ Dress: { bust: 92, waist: "x", hips: -1 }, Shirt: [], x: null }), {
+      Dress: { bust: 92 },
+    });
+    assert.deepEqual(sanitizeProfile("nope"), {});
   });
 });

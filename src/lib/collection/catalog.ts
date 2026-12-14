@@ -1,0 +1,156 @@
+import { cacheLife, cacheTag } from "next/cache";
+import { connection } from "next/server";
+import { db } from "@/lib/db";
+import { getSettings } from "@/lib/settings";
+import { parseTemplateFields, type TemplateFields } from "@/lib/collection/templates";
+import type { AudienceKey } from "@/lib/format";
+import { OUTFIT_BUCKET } from "@/lib/storage";
+
+// Read-only Collection data for the client pages. Results are cached for a
+// few minutes and tagged, so admin edits and orders (which change stock) can
+// refresh them at once with updateTag(COLLECTION_TAG) / updateTag(SHOP_TAG).
+//
+// Everything returned here is PUBLIC: no order or personal data.
+
+export const COLLECTION_TAG = "collection";
+export const SHOP_TAG = "shop-settings";
+
+export type CatalogSet = {
+  label: string;
+  measurements: Record<string, number>;
+  stockAvailable: number;
+};
+
+export type CatalogPhoto = { url: string; alt: string; width: number; height: number };
+
+export type CatalogOutfit = {
+  slug: string;
+  name: string;
+  description: string;
+  fabric: string;
+  audience: AudienceKey;
+  priceRwf: number;
+  featured: boolean;
+  occasions: { slug: string; name: string }[];
+  photos: CatalogPhoto[];
+  templateName: string;
+  fields: TemplateFields;
+  sets: CatalogSet[];
+};
+
+export type ShopInfo = {
+  businessName: string;
+  whatsappNumber: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  openingHours: string | null;
+  fitMarginCm: number;
+  depositPercent: number;
+};
+
+// Without a database (e.g. `next build` on a machine with no .env), wait for
+// a real request instead of failing the build; the page then shows the error
+// at request time with a clear message from src/lib/env.ts.
+async function whenDatabaseConfigured() {
+  if (!process.env.DATABASE_URL) await connection();
+}
+
+export async function getCollection(): Promise<CatalogOutfit[]> {
+  await whenDatabaseConfigured();
+  return loadCollection();
+}
+
+export async function getOutfit(slug: string): Promise<CatalogOutfit | null> {
+  await whenDatabaseConfigured();
+  return (await loadCollection()).find((o) => o.slug === slug) ?? null;
+}
+
+export async function getShopInfo(): Promise<ShopInfo> {
+  await whenDatabaseConfigured();
+  return loadShopInfo();
+}
+
+/** Templates in use by published outfits, for the Find-my-fit form. */
+export async function getFitTemplates(): Promise<{ name: string; fields: TemplateFields }[]> {
+  const outfits = await getCollection();
+  const byName = new Map<string, Map<string, string>>();
+  for (const o of outfits) {
+    // An outfit may use an older version of a template; the form asks for
+    // every key any version uses, so all of them can be matched.
+    const fields = byName.get(o.templateName) ?? new Map<string, string>();
+    for (const f of o.fields) if (!fields.has(f.key)) fields.set(f.key, f.label);
+    byName.set(o.templateName, fields);
+  }
+  return [...byName]
+    .map(([name, fields]) => ({ name, fields: [...fields].map(([key, label]) => ({ key, label })) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function loadCollection(): Promise<CatalogOutfit[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(COLLECTION_TAG);
+
+  const outfits = await db().outfit.findMany({
+    where: { status: "PUBLISHED" },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+    include: {
+      template: { select: { name: true, fields: true } },
+      occasions: { select: { slug: true, name: true }, orderBy: { name: "asc" } },
+      photos: { orderBy: { sortOrder: "asc" } },
+      sets: { where: { active: true }, orderBy: { label: "asc" } },
+    },
+  });
+
+  const base = publicPhotoBase();
+  return outfits.map((o) => ({
+    slug: o.slug,
+    name: o.name,
+    description: o.description,
+    fabric: o.fabric,
+    audience: o.audience,
+    priceRwf: o.priceRwf,
+    featured: o.featured,
+    occasions: o.occasions,
+    photos: base
+      ? o.photos.map((p) => ({
+          url: `${base}/${p.storagePath.split("/").map(encodeURIComponent).join("/")}`,
+          alt: p.alt,
+          width: p.width,
+          height: p.height,
+        }))
+      : [],
+    templateName: o.template.name,
+    fields: parseTemplateFields(o.template.fields),
+    sets: o.sets.map((s) => ({
+      label: s.label,
+      measurements: s.measurements as Record<string, number>,
+      stockAvailable: s.stockAvailable,
+    })),
+  }));
+}
+
+async function loadShopInfo(): Promise<ShopInfo> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(SHOP_TAG);
+
+  const s = await getSettings();
+  return {
+    businessName: s.businessName,
+    whatsappNumber: s.whatsappNumber,
+    phone: s.phone,
+    email: s.email,
+    address: s.address,
+    openingHours: s.openingHours,
+    fitMarginCm: s.fitMarginCm,
+    depositPercent: s.depositPercent,
+  };
+}
+
+/** Public URL prefix of the Collection photo bucket, or null when storage isn't configured. */
+function publicPhotoBase(): string | null {
+  const url = process.env.SUPABASE_URL?.replace(/\/+$/, "");
+  return url ? `${url}/storage/v1/object/public/${OUTFIT_BUCKET}` : null;
+}

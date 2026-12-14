@@ -51,12 +51,14 @@ prisma/
   seed.ts                placeholder outfits, templates, zones, settings, director
 scripts/setup-storage.ts creates the Supabase buckets
 src/
-  app/(shop)/            client pages (Home for now; Collection, Outfit, Custom Order, Track in step 2–3)
+  app/(shop)/            client pages: Home, Collection, Outfit, Find my fit (Custom Order, Track in step 3)
   app/admin/             staff area (login and a placeholder dashboard)
   app/api/auth/          Auth.js
   app/api/cron/          daily and release-holds jobs
   app/api/uploads/       signed upload URLs for custom-design photos
+  components/            shared UI; use-fit-profile.ts keeps Find-my-fit measurements in localStorage only
   lib/auth/              login, roles and permissions, requireStaff()
+  lib/collection/        templates, cached public catalog (catalog.ts), fit matching (fit.ts)
   lib/orders/            tracking codes, stock holds and cancellation
   lib/privacy/purge.ts   personal-data deletion
   lib/payments/          provider interface (Flutterwave or Paypack plugs in here)
@@ -120,6 +122,15 @@ These are plain URLs protected by `Authorization: Bearer $CRON_SECRET`, so any s
 ## Hosting
 
 The app is developed on Vercel Hobby. Hobby **doesn't allow commercial use**, so the project moves to **Vercel Pro before launch**. The app stays portable: it uses no Vercel KV, Blob, Edge Config or other Vercel-only features. Rate limiting uses Postgres, files use Supabase Storage, and cron jobs are plain URLs. Any Node.js host that runs `next start` works.
+
+### Deploying (first time)
+
+The build reads the Collection from the database, so the database must be ready **before** the first deploy.
+
+1. In Supabase: create the project, then turn off the Data API (see Setup).
+2. On your computer, with `.env` pointing at that Supabase project: `npm run db:deploy`, `npm run db:seed`, `npm run setup:storage`.
+3. In Vercel → Project → Settings → Environment Variables, add `DATABASE_URL` (pooled, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET` and `CRON_SECRET`. `DIRECT_URL` is only needed where migrations run.
+4. Deploy. After every later change to `prisma/schema.prisma`, run `npm run db:deploy` **before** pushing.
 
 ## Still to decide (from the planning brief)
 
