@@ -27,6 +27,8 @@ export const PERMISSIONS = {
   // Custom designs and payments
   priceCustomDesigns: [DIRECTOR, SALES],
   viewPayments: [DIRECTOR, SALES],
+  // Checking a MoMo transaction against Huza's MoMo statement.
+  verifyPayments: [DIRECTOR, SALES],
   recordCashPayment: [DIRECTOR, SALES, DELIVERY],
   recordRefund: [DIRECTOR],
   // Business

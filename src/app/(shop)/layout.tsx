@@ -6,7 +6,8 @@ import { ContactList } from "@/components/contact-list";
 const NAV = [
   { href: "/collection", label: "Collection" },
   { href: "/find-my-fit", label: "Find my fit" },
-  { href: "/#custom-order", label: "Custom order" },
+  { href: "/custom-order", label: "Custom order" },
+  { href: "/track", label: "Track order" },
 ] as const;
 
 export default function ShopLayout({ children }: LayoutProps<"/">) {

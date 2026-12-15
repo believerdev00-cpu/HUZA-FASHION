@@ -344,4 +344,109 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.deepEqual(off, []);
     });
   });
+
+  describe("placing and tracking orders", () => {
+    let o: Awaited<ReturnType<typeof loadOrders>>;
+    async function loadOrders() {
+      return {
+        ...(await import("@/lib/orders/place")),
+        ...(await import("@/lib/orders/track")),
+        ...(await import("@/lib/orders/quote")),
+        ...(await import("@/lib/orders/payments")),
+      };
+    }
+    let zoneId: string;
+    let staff: { id: string; role: "SALES" };
+    const contact = () => ({
+      name: "Test Client", phone: "0788 123 456", address: "KG 1 Ave, house 2", zoneId, consent: true as const,
+    });
+
+    beforeEach(async () => {
+      o ??= await loadOrders();
+      const db = m.db();
+      await db.settings.update({
+        where: { id: 1 },
+        data: { ordersOpen: true, enabledPaymentMethods: ["CASH_ON_DELIVERY"], momoNumber: "0788000000", momoAccountName: "Huza Ltd", depositPercent: 50 },
+      });
+      zoneId = (await db.deliveryZone.create({ data: { name: "Kigali", feeRwf: 2000 } })).id;
+      const s = await db.staffUser.create({ data: { name: "S", email: "s@test.local", passwordHash: "x", role: "SALES" } });
+      staff = { id: s.id, role: "SALES" };
+    });
+
+    it("refuses orders while ordering is closed", async () => {
+      await m.db().settings.update({ where: { id: 1 }, data: { ordersOpen: false } });
+      await assert.rejects(o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } }), { code: "closed" });
+    });
+
+    it("ready-made: takes the price from the database, holds stock, and keeps personal data apart", async () => {
+      const set = await makeSet("M", 1);
+      const placed = await o.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "MTN_MOMO" });
+      const order = await m.db().order.findUniqueOrThrow({ where: { id: placed.orderId }, include: { personal: true, items: true } });
+      assert.equal(order.totalRwf, 42000);
+      assert.equal(order.personal?.phone, "+250788123456");
+      assert.equal(order.items[0]?.setLabel, "M");
+      assert.equal(await stockOf(set.id), 0);
+      await assert.rejects(
+        o.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "CASH_ON_DELIVERY" }),
+        { code: "out_of_stock" },
+      );
+    });
+
+    it("rejects bad contact details and measurements field by field", async () => {
+      await assert.rejects(
+        o.placeOrder({ ...contact(), phone: "12", consent: false as unknown as true, type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: "abc" } }),
+        (e: { code: string; fieldErrors: Record<string, string> }) => e.code === "invalid" && "phone" in e.fieldErrors && "consent" in e.fieldErrors,
+      );
+      await assert.rejects(
+        o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 999 } }),
+        (e: { fieldErrors: Record<string, string> }) => "m_waist" in e.fieldErrors,
+      );
+    });
+
+    it("tracking needs the code AND the phone, and shows no personal data", async () => {
+      const placed = await o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } });
+      assert.equal(await o.findOrderForTracking(placed.trackingCode.toLowerCase().replace(/-/g, " "), "+250 788 123 456"), placed.orderId);
+      assert.equal(await o.findOrderForTracking(placed.trackingCode, "0788 999 999"), null);
+      const view = await o.getTrackingView(placed.orderId);
+      const text = JSON.stringify(view);
+      for (const secret of ["Test Client", "788123456", "KG 1 Ave", "\"bust\""]) assert.ok(!text.includes(secret), `view leaks ${secret}`);
+      assert.deepEqual(view?.nextDue, { kind: "DEPOSIT", amountRwf: 21000 });
+    });
+
+    it("MoMo: one pending payment, verified by staff, and a transaction ID works once", async () => {
+      const a = await o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } });
+      const b = await o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } });
+      const p = await o.submitMomoPayment(a.orderId, "ab 123456");
+      await assert.rejects(o.submitMomoPayment(a.orderId, "CD999999"), { code: "already_pending" });
+      await assert.rejects(o.submitMomoPayment(b.orderId, "AB123456"), { code: "reference_used" });
+      await o.verifyPayment(p.id, staff);
+      const order = await m.db().order.findUniqueOrThrow({ where: { id: a.orderId } });
+      assert.equal(order.amountPaidRwf, 21000);
+      assert.deepEqual((await o.getTrackingView(a.orderId))?.nextDue, { kind: "BALANCE", amountRwf: 21000 });
+    });
+
+    it("ready-made cash orders cannot be paid by MoMo", async () => {
+      await makeSet("M", 1);
+      const placed = await o.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "CASH_ON_DELIVERY" });
+      await assert.rejects(o.submitMomoPayment(placed.orderId, "AB123456"), { code: "not_payable" });
+    });
+
+    it("custom design: quote, accept, then deposit", async () => {
+      const placed = await o.placeOrder(
+        { ...contact(), type: "CUSTOM_DESIGN", description: "A long green kitenge dress", photoPaths: ["incoming/00000000-0000-4000-8000-000000000000"] },
+        { processPhoto: async (_p, id) => `orders/${id}/x.webp` },
+      );
+      await assert.rejects(o.acceptQuote(placed.orderId), o.QuoteError);
+      await assert.rejects(o.submitMomoPayment(placed.orderId, "AB123456"), { code: "quote_not_accepted" });
+      await o.sendQuote(placed.orderId, { subtotalRwf: 60000 }, staff);
+      await assert.rejects(o.submitMomoPayment(placed.orderId, "AB123456"), { code: "quote_not_accepted" });
+      await o.acceptQuote(placed.orderId);
+      await assert.rejects(o.sendQuote(placed.orderId, { subtotalRwf: 1 }, staff), o.QuoteError);
+      const view = await o.getTrackingView(placed.orderId);
+      assert.deepEqual(view?.nextDue, { kind: "DEPOSIT", amountRwf: 31000 });
+      const photos = await m.db().customDesignPhoto.count({ where: { orderId: placed.orderId } });
+      assert.equal(photos, 1);
+    });
+  });
+
 });

@@ -23,6 +23,10 @@ export const RATE_LIMITS = {
   loginEmail: { limit: 10, windowSeconds: 15 * 60 },
   /** Custom-design photo upload slots: per IP. */
   uploadSlot: { limit: 30, windowSeconds: 60 * 60 },
+  /** Placing an order: per IP. */
+  placeOrder: { limit: 10, windowSeconds: 60 * 60 },
+  /** Submitting a MoMo transaction ID or accepting a quote: per IP. */
+  trackAction: { limit: 20, windowSeconds: 60 * 60 },
 } as const;
 
 export type RateLimitScope = keyof typeof RATE_LIMITS;

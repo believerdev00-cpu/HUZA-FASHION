@@ -48,7 +48,9 @@ export default function HomePage() {
             Have a design in mind? Send us a photo and your measurements. We reply with a price before anything is
             sewn.
           </p>
-          <p className="mt-4 text-sm text-muted">Online custom orders open soon.</p>
+          <Link href="/custom-order" className="mt-4 inline-block rounded-md bg-brand px-5 py-3 font-medium text-brand-foreground">
+            Send my design
+          </Link>
         </div>
       </section>
 

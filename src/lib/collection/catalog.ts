@@ -154,3 +154,45 @@ function publicPhotoBase(): string | null {
   const url = process.env.SUPABASE_URL?.replace(/\/+$/, "");
   return url ? `${url}/storage/v1/object/public/${OUTFIT_BUCKET}` : null;
 }
+
+// ─── Order options (Step 3) ─────────────────────────────────────────────
+// What the order forms need. Cached with SHOP_TAG: the admin refreshes it
+// (updateTag) whenever settings or delivery zones change. The server action
+// that places an order re-checks everything against the database.
+
+export type OrderOptions = {
+  ordersOpen: boolean;
+  zones: { id: string; name: string; feeRwf: number }[];
+  readyMadeMethods: ("CASH_ON_DELIVERY" | "MTN_MOMO")[];
+  momoConfigured: boolean;
+  depositPercent: number;
+  retentionDays: number;
+  maxPhotos: number;
+};
+
+export async function getOrderOptions(): Promise<OrderOptions> {
+  await whenDatabaseConfigured();
+  return loadOrderOptions();
+}
+
+async function loadOrderOptions(): Promise<OrderOptions> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(SHOP_TAG);
+
+  const { readyMadeMethods, isMomoConfigured } = await import("@/lib/orders/place");
+  const { MAX_PHOTOS_PER_ORDER } = await import("@/lib/storage/custom-design-photos");
+  const [s, zones] = await Promise.all([
+    getSettings(),
+    db().deliveryZone.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, feeRwf: true } }),
+  ]);
+  return {
+    ordersOpen: s.ordersOpen,
+    zones,
+    readyMadeMethods: readyMadeMethods(s) as OrderOptions["readyMadeMethods"],
+    momoConfigured: isMomoConfigured(s),
+    depositPercent: s.depositPercent,
+    retentionDays: s.personalDataRetentionDays,
+    maxPhotos: MAX_PHOTOS_PER_ORDER,
+  };
+}

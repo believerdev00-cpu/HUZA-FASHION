@@ -39,8 +39,9 @@ model StaffUser {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  deliveries       Order[]   @relation("AssignedDelivery")
+  deliveries       Order[]      @relation("AssignedDelivery")
   paymentsRecorded Payment[]
+  auditEvents      AuditEvent[]
 }
 
 // ════════ COLLECTION ════════
@@ -63,9 +64,9 @@ enum OutfitStatus {
 /// version + 1) — see src/lib/collection/templates.ts.
 model MeasurementTemplate {
   id        String   @id @default(cuid())
-  name      String   // "Dress", "Shirt", "Trousers", "Suit"
+  name      String // "Dress", "Shirt", "Trousers", "Suit"
   version   Int      @default(1)
-  fields    Json     // ordered: [{ "key": "bust", "label": "Bust" }, ...]
+  fields    Json // ordered: [{ "key": "bust", "label": "Bust" }, ...]
   retired   Boolean  @default(false) // hidden from "new outfit" once a newer version exists
   createdAt DateTime @default(now())
   outfits   Outfit[]
@@ -81,26 +82,26 @@ model Occasion {
 }
 
 model Outfit {
-  id          String       @id @default(cuid())
-  slug        String       @unique
-  name        String
-  description String
-  fabric      String
-  audience    Audience
-  priceRwf    Int          // RWF has no decimals
-  status      OutfitStatus @default(DRAFT)
-  featured    Boolean      @default(false)
-  sortOrder   Int          @default(0)
+  id              String                      @id @default(cuid())
+  slug            String                      @unique
+  name            String
+  description     String
+  fabric          String
+  audience        Audience
+  priceRwf        Int // RWF has no decimals
+  status          OutfitStatus                @default(DRAFT)
+  featured        Boolean                     @default(false)
+  sortOrder       Int                         @default(0)
   /// Cannot change while the outfit has measurement sets (database trigger).
-  templateId  String
-  template    MeasurementTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
-  occasions   Occasion[]
-  photos      OutfitPhoto[]
-  sets        MeasurementSet[]
+  templateId      String
+  template        MeasurementTemplate         @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  occasions       Occasion[]
+  photos          OutfitPhoto[]
+  sets            MeasurementSet[]
   requestedGroups RequestedMeasurementGroup[]
-  orderItems  OrderItem[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  orderItems      OrderItem[]
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
 
   @@index([status, audience])
 }
@@ -120,8 +121,8 @@ model MeasurementSet {
   id             String   @id @default(cuid())
   outfitId       String
   outfit         Outfit   @relation(fields: [outfitId], references: [id], onDelete: Cascade)
-  label          String   // "A", "B", "C"
-  measurements   Json     // { "bust": 92, "waist": 74, ... } keys from the outfit's template
+  label          String // "A", "B", "C"
+  measurements   Json // { "bust": 92, "waist": 74, ... } keys from the outfit's template
   /// On sale right now; held pieces are already subtracted. DB CHECK >= 0.
   stockAvailable Int      @default(0)
   active         Boolean  @default(true)
@@ -138,16 +139,16 @@ model MeasurementSet {
 // No link to any order or person, so the deletion job never touches it.
 
 model RequestedMeasurementGroup {
-  id               String    @id @default(cuid())
+  id               String                      @id @default(cuid())
   outfitId         String
-  outfit           Outfit    @relation(fields: [outfitId], references: [id], onDelete: Cascade)
-  measurements     Json      // reference values; requests within the margin join this group
-  requestCount     Int       @default(0)
-  firstRequestedAt DateTime  @default(now())
-  lastRequestedAt  DateTime  @default(now())
+  outfit           Outfit                      @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  measurements     Json // reference values; requests within the margin join this group
+  requestCount     Int                         @default(0)
+  firstRequestedAt DateTime                    @default(now())
+  lastRequestedAt  DateTime                    @default(now())
   alertSentAt      DateTime? // threshold alert already sent
-  addedAsSetId     String?   @unique
-  addedAsSet       MeasurementSet? @relation(fields: [addedAsSetId], references: [id], onDelete: SetNull)
+  addedAsSetId     String?                     @unique
+  addedAsSet       MeasurementSet?             @relation(fields: [addedAsSetId], references: [id], onDelete: SetNull)
   months           RequestedMeasurementMonth[]
 
   @@index([outfitId, requestCount])
@@ -157,8 +158,8 @@ model RequestedMeasurementGroup {
 model RequestedMeasurementMonth {
   groupId String
   group   RequestedMeasurementGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  month   DateTime @db.Date // first day of the month
-  count   Int      @default(0)
+  month   DateTime                  @db.Date // first day of the month
+  count   Int                       @default(0)
 
   @@id([groupId, month])
 }
@@ -182,10 +183,10 @@ enum OrderStatus {
 }
 
 enum CancelReason {
-  STAFF            // cancelled by staff in the admin
-  REFUSED_AT_DOOR  // cash-on-delivery refused at delivery
-  QUOTE_EXPIRED    // custom-design price not accepted in time
-  HOLD_EXPIRED     // unconfirmed ready-made order, stock hold ran out
+  STAFF // cancelled by staff in the admin
+  REFUSED_AT_DOOR // cash-on-delivery refused at delivery
+  QUOTE_EXPIRED // custom-design price not accepted in time
+  HOLD_EXPIRED // unconfirmed ready-made order, stock hold ran out
 }
 
 enum PaymentMethod {
@@ -196,37 +197,44 @@ enum PaymentMethod {
 }
 
 model Order {
-  id               String        @id @default(cuid())
-  trackingCode     String        @unique // random, e.g. "HZ-7KQM-3XPD-9TWR" — never sequential
-  type             OrderType
-  status           OrderStatus   @default(RECEIVED)
-  paymentMethod    PaymentMethod?
-  currency         String        @default("RWF")
-  subtotalRwf      Int?          // null until Huza prices a custom design
-  deliveryFeeRwf   Int           @default(0)
-  totalRwf         Int?
-  amountPaidRwf    Int           @default(0) // updated in the same transaction as each Payment
-  depositPercent   Int           // copied from Settings when the order is placed
-  deliveryZoneId   String?
-  deliveryZone     DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
-  deliveryZoneName String?       // snapshot, survives zone edits
-  assignedToId     String?
-  assignedTo       StaffUser?    @relation("AssignedDelivery", fields: [assignedToId], references: [id], onDelete: SetNull)
-  readyDate        DateTime?     @db.Date
-  confirmedAt      DateTime?     // COD confirmed by staff, or first successful online payment
-  priceSentAt      DateTime?
-  deliveredAt      DateTime?
-  cancelledAt      DateTime?
-  cancelReason     CancelReason?
+  id                    String         @id @default(cuid())
+  trackingCode          String         @unique // random, e.g. "HZ-7KQM-3XPD-9TWR" — never sequential
+  type                  OrderType
+  status                OrderStatus    @default(RECEIVED)
+  paymentMethod         PaymentMethod?
+  currency              String         @default("RWF")
+  subtotalRwf           Int? // null until Huza prices a custom design
+  deliveryFeeRwf        Int            @default(0)
+  totalRwf              Int?
+  amountPaidRwf         Int            @default(0) // updated in the same transaction as each Payment
+  depositPercent        Int // copied from Settings when the order is placed
+  deliveryZoneId        String?
+  deliveryZone          DeliveryZone?  @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  deliveryZoneName      String? // snapshot, survives zone edits
+  assignedToId          String?
+  assignedTo            StaffUser?     @relation("AssignedDelivery", fields: [assignedToId], references: [id], onDelete: SetNull)
+  readyDate             DateTime?      @db.Date
+  confirmedAt           DateTime? // COD confirmed by staff, or first successful online payment
+  priceSentAt           DateTime?
+  deliveredAt           DateTime?
+  cancelledAt           DateTime?
+  cancelReason          CancelReason?
   personalDataDeletedAt DateTime?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
 
   items        OrderItem[]
   payments     Payment[]
   reservations StockReservation[]
   personal     OrderPersonalData?
   designPhotos CustomDesignPhoto[]
+  auditEvents  AuditEvent[]
+
+  /// Custom design: Huza's note sent with the price. Cleared by the deletion
+  /// job, because staff may mention details from the client's design.
+  quoteNote       String?
+  /// Custom design: the client accepted the price on the tracking page.
+  quoteAcceptedAt DateTime?
 
   @@index([type, status])
   @@index([createdAt])
@@ -240,9 +248,9 @@ model OrderItem {
   order            Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   outfitId         String?
   outfit           Outfit?         @relation(fields: [outfitId], references: [id], onDelete: SetNull)
-  measurementSetId String?         // ready-made only
+  measurementSetId String? // ready-made only
   measurementSet   MeasurementSet? @relation(fields: [measurementSetId], references: [id], onDelete: SetNull)
-  outfitName       String          // snapshots: reports survive outfit edits or removal
+  outfitName       String // snapshots: reports survive outfit edits or removal
   setLabel         String?
   fabric           String?
   quantity         Int             @default(1)
@@ -258,7 +266,7 @@ model OrderPersonalData {
   orderId String  @id
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   name    String
-  phone   String  // E.164, e.g. +250788123456 — checked with trackingCode on lookup
+  phone   String // E.164, e.g. +250788123456 — checked with trackingCode on lookup
   email   String?
   address String
   notes   String? // delivery notes, custom-design notes
@@ -267,23 +275,23 @@ model OrderPersonalData {
 model OrderItemMeasurement {
   orderItemId String    @id
   item        OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  values      Json      // the client's own measurements
+  values      Json // the client's own measurements
 }
 
 model CustomDesignPhoto {
   id          String   @id @default(cuid())
   orderId     String
   order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  storagePath String   // PRIVATE bucket "custom-designs"; the file is deleted too
+  storagePath String // PRIVATE bucket "custom-designs"; the file is deleted too
   createdAt   DateTime @default(now())
 }
 
 // ════════ STOCK HOLDS ════════
 
 enum ReservationStatus {
-  HELD      // stock taken off sale, waiting for payment or COD confirmation
+  HELD // stock taken off sale, waiting for payment or COD confirmation
   CONFIRMED // paid or confirmed — no longer expires
-  RELEASED  // returned to stock (expired or order cancelled)
+  RELEASED // returned to stock (expired or order cancelled)
 }
 
 model StockReservation {
@@ -326,15 +334,20 @@ model Payment {
   order        Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
   kind         PaymentKind
   method       PaymentMethod
-  provider     String        // "manual" | "flutterwave" | "paypack"
+  provider     String // "manual" | "flutterwave" | "paypack"
   providerRef  String?
   amountRwf    Int
   status       PaymentStatus @default(PENDING)
-  recordedById String?       // staff who marked cash as paid
+  recordedById String? // staff who marked cash as paid
   recordedBy   StaffUser?    @relation(fields: [recordedById], references: [id], onDelete: SetNull)
   createdAt    DateTime      @default(now())
   paidAt       DateTime?
+  auditEvents  AuditEvent[]
 
+  // Manual MoMo: provider "manual", providerRef "momo:<transaction ID>", so
+  // the same MoMo transaction can never be used for two payments.
+  // Also (db_rules migration): at most one PENDING or SUCCEEDED payment per
+  // order and kind, and amountPaidRwf can never exceed totalRwf.
   @@unique([provider, providerRef])
   @@index([orderId])
 }
@@ -366,7 +379,61 @@ model Settings {
   email                     String?
   address                   String?
   openingHours              String?
+  /// OFF until staff order management is ready and zones/payment details are
+  /// entered. While off, order forms are closed and the server refuses orders.
+  ordersOpen                Boolean         @default(false)
+  /// Huza's MTN MoMo number and account name for manual payments. Entered by
+  /// the director; the MoMo option is hidden while either is empty.
+  momoNumber                String?
+  momoAccountName           String?
   updatedAt                 DateTime        @updatedAt
+}
+
+// ════════ AUDIT — append-only (a trigger blocks UPDATE and DELETE) ════════
+// Who did what, when: payment checks, status changes, quotes, stock, zones,
+// settings, staff accounts. NO client personal data: `detail` is written by
+// the app (codes, labels, amounts), never free text from clients.
+
+enum AuditAction {
+  ORDER_PLACED
+  ORDER_CONFIRMED
+  STATUS_CHANGED
+  ORDER_CANCELLED
+  DELIVERY_ASSIGNED
+  QUOTE_SENT
+  QUOTE_ACCEPTED
+  PAYMENT_SUBMITTED
+  PAYMENT_VERIFIED
+  PAYMENT_REJECTED
+  CASH_RECORDED
+  STOCK_CHANGED
+  SET_ACTIVE_CHANGED
+  ZONE_CHANGED
+  SETTINGS_CHANGED
+  STAFF_CHANGED
+}
+
+model AuditEvent {
+  id               String       @id @default(cuid())
+  action           AuditAction
+  orderId          String?
+  order            Order?       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId        String?
+  payment          Payment?     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  /// Plain ids (no foreign key), so the rows never need updating.
+  measurementSetId String?
+  targetId         String?
+  fromStatus       OrderStatus?
+  toStatus         OrderStatus?
+  amountRwf        Int?
+  detail           String?
+  /// null = the client (on the tracking page) or the system (cron jobs).
+  staffId          String?
+  staff            StaffUser?   @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  createdAt        DateTime     @default(now())
+
+  @@index([orderId, createdAt])
+  @@index([createdAt])
 }
 
 /// Fixed-window counters for rate limiting (tracking lookup, staff login,

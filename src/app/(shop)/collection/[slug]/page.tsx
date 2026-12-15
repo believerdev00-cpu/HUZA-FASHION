@@ -72,6 +72,7 @@ async function OutfitDetails({ params }: { params: Params }) {
         </dl>
 
         <SizePicker
+          slug={outfit.slug}
           templateName={outfit.templateName}
           fields={outfit.fields}
           sets={outfit.sets}

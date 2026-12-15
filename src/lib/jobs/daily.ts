@@ -11,7 +11,13 @@ export async function expireUnacceptedQuotes(now = new Date()): Promise<number> 
   const { quoteExpiryDays } = await getSettings();
   const cutoff = new Date(now.getTime() - quoteExpiryDays * 24 * 60 * 60 * 1000);
   const stale = await db().order.findMany({
-    where: { type: OrderType.CUSTOM_DESIGN, status: OrderStatus.PRICE_SENT, priceSentAt: { lt: cutoff } },
+    where: {
+      type: OrderType.CUSTOM_DESIGN,
+      status: OrderStatus.PRICE_SENT,
+      priceSentAt: { lt: cutoff },
+      // Not once the client has submitted or paid the deposit.
+      payments: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
+    },
     select: { id: true },
     take: 500,
   });

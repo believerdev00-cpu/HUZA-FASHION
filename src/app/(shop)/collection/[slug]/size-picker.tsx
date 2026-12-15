@@ -12,12 +12,14 @@ import { useFitProfile } from "@/components/use-fit-profile";
  * the client highlighted. Uses the measurements saved in this browser only.
  */
 export function SizePicker({
+  slug,
   templateName,
   fields,
   sets,
   fitMarginCm,
   depositPercent,
 }: {
+  slug: string;
   templateName: string;
   fields: FitField[];
   sets: CatalogSet[];
@@ -103,17 +105,25 @@ export function SizePicker({
       <FitMessage ready={ready} hasAny={hasAny} result={result} templateName={templateName} />
 
       <div className="mt-6 grid gap-3">
-        <button
-          type="button"
-          disabled
-          className="rounded-md bg-brand px-5 py-3 font-medium text-brand-foreground disabled:opacity-50"
+        {inStock.length > 0 &&
+          (selected ? (
+            <Link
+              href={`/order/${slug}?size=${encodeURIComponent(selected)}`}
+              className="rounded-md bg-brand px-5 py-3 text-center font-medium text-brand-foreground"
+            >
+              Order size {selected}
+            </Link>
+          ) : (
+            <span className="rounded-md bg-brand px-5 py-3 text-center font-medium text-brand-foreground opacity-50">
+              Choose a size
+            </span>
+          ))}
+        <Link
+          href={`/order/${slug}?sewn=1`}
+          className="rounded-md border border-border bg-surface px-5 py-3 text-center font-medium"
         >
-          {selected ? `Order size ${selected}` : "Choose a size"}
-        </button>
-        <button type="button" disabled className="rounded-md border border-border bg-surface px-5 py-3 font-medium disabled:opacity-50">
           Sew it in my measurements · {depositPercent}% deposit
-        </button>
-        <p className="text-center text-xs text-muted">Online ordering opens soon.</p>
+        </Link>
       </div>
     </section>
   );

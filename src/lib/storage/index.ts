@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { storageEnv } from "@/lib/env";
+import { isLocalDevStorage, localDevStorage } from "./local-dev";
 
 // Thin wrapper around Supabase Storage. All storage access goes through this
 // folder, so moving to another provider (S3, R2...) means changing only here.
@@ -25,7 +26,9 @@ export const BUCKETS = {
 
 let client: SupabaseClient | undefined;
 
-export function storage() {
+export function storage(): SupabaseClient["storage"] {
+  // Development only (refuses to run in production): files on local disk.
+  if (isLocalDevStorage()) return localDevStorage as unknown as SupabaseClient["storage"];
   if (!client) {
     const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = storageEnv();
     client = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
