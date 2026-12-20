@@ -132,12 +132,13 @@ The build reads the Collection from the database, so the database must be ready 
 
 1. In Supabase: create the project, then turn off the Data API (see Setup).
 2. On your computer, with `.env` pointing at that Supabase project: `npm run db:deploy`, `npm run db:seed` (base data only, no fake outfits), `npm run setup:storage`. Never run `npm run db:migrate` or `db:seed:sample` against Supabase.
-3. In Vercel → Project → Settings → Environment Variables, add `DATABASE_URL` (pooled, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET` and `CRON_SECRET`. `DIRECT_URL` is only needed where migrations run.
+3. In Vercel → Project → Settings → Environment Variables, add `DATABASE_URL` (pooled, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, `CRON_SECRET` and `APP_URL` (the site's public address, used in messages). `DIRECT_URL` is only needed where migrations run. Optional message keys (`RESEND_API_KEY`, `EMAIL_FROM`, `WHATSAPP_*`) switch email and WhatsApp on; without them no messages are sent.
 4. Deploy. After every later change to `prisma/schema.prisma`, run `npm run db:deploy` **before** pushing.
+5. Log in at `/admin`. Online orders start **closed**. In **Settings**, add the real delivery zones and fees, the payment methods (cash on delivery, and/or the shop's MTN MoMo number with its registered name) and the shop's phone or WhatsApp. In **Collection**, add and publish outfits. Then press **Open online orders**: it refuses until all of these are in place.
 
 ## Still to decide (from the planning brief)
 
-- Online payment provider: Flutterwave or Paypack (MTN MoMo, Airtel Money, card). The interface is in `src/lib/payments/types.ts`.
+- Online payment provider. **Launch decision (2026-12-20): none.** Clients pay cash on delivery or by manual MTN MoMo (they send the transaction ID; the admin checks it). The interface for a later provider is in `src/lib/payments/types.ts`.
 - Delivery zones and fees. Only the sample seed has placeholders; production starts with none.
 - The measurements used for each outfit type. The seed templates are placeholders, editable as new versions.
 - **Body or garment measurements.** The site tells clients to measure their BODY (lengths: to where the garment should end), and the size table says each size lists the body measurements it is made for. Huza must enter ready sizes the same way, or "fits you" will be wrong. To confirm with Huza; the wording is in `src/lib/collection/measure-hints.ts` and `src/app/(shop)/find-my-fit/fit-form.tsx`.

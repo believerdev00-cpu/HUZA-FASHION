@@ -14,7 +14,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:seed:sample": "prisma db seed -- --sample",
-    "setup:storage": "tsx scripts/setup-storage.ts"
+    "setup:storage": "tsx scripts/setup-storage.ts",
+    "check:env": "tsx scripts/check-env.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
