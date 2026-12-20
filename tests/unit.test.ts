@@ -381,3 +381,24 @@ describe("collection admin helpers", () => {
     assert.throws(() => fieldsFromRows([{ label: "x".repeat(41) }]), CollectionError);
   });
 });
+
+describe("notifications", () => {
+  it("map order changes to messages", async () => {
+    const { eventsForAudit } = await import("@/lib/notify/events");
+    assert.deepEqual(eventsForAudit({ action: "ORDER_PLACED", staffId: null, orderId: "o" }), ["order_received", "new_order"]);
+    assert.deepEqual(eventsForAudit({ action: "STATUS_CHANGED", staffId: "a", orderId: "o", toStatus: "READY" }), ["ready"]);
+    assert.deepEqual(eventsForAudit({ action: "STATUS_CHANGED", staffId: "a", orderId: "o", toStatus: "PRICE_SENT" }), []);
+    assert.deepEqual(eventsForAudit({ action: "NOTE_ADDED", staffId: "a", orderId: "o" }), []);
+  });
+
+  it("every message has a subject and text, and never anything but the code, amounts and progress", async () => {
+    const { messageFor, CLIENT_EVENTS } = await import("@/lib/notify/events");
+    const all = [...CLIENT_EVENTS, "new_order", "payment_to_check", "quote_accepted", "popular_request"] as const;
+    for (const e of all) {
+      const m = messageFor(e, { business: "Huza Fashion", appUrl: "https://huza.example", trackingCode: "HZ-AAAA-BBBB-CCCC", orderType: "CUSTOM_DESIGN", orderId: "o1", amountRwf: 12000, priceRwf: 50000, refundDueRwf: 0 });
+      assert.ok(m.subject.length > 3 && m.text.length > 10, e);
+      assert.ok(!/undefined|null|NaN/.test(m.subject + m.text), `${e}: ${m.text}`);
+    }
+    assert.match(messageFor("cancelled", { business: "H", appUrl: null, trackingCode: "X", refundDueRwf: 5000 }).text, /refund 5,000/);
+  });
+});

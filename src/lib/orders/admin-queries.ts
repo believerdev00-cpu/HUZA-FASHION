@@ -132,7 +132,7 @@ export async function getOrder(orderId: string) {
     },
   });
 
-  const [personal, photos, payments, notes, history] = await Promise.all([
+  const [personal, photos, payments, notes, history, messages] = await Promise.all([
     db().orderPersonalData.findUnique({ where: { orderId }, select: { name: true, phone: true, email: true, address: true, notes: true } }),
     order.type === OrderType.CUSTOM_DESIGN
       ? db().customDesignPhoto.findMany({ where: { orderId }, select: { id: true }, orderBy: { createdAt: "asc" } })
@@ -146,6 +146,11 @@ export async function getOrder(orderId: string) {
     db().auditEvent.findMany({
       where: { orderId },
       select: { id: true, action: true, toStatus: true, amountRwf: true, detail: true, createdAt: true, staff: { select: { name: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    db().notification.findMany({
+      where: { orderId },
+      select: { id: true, event: true, toClient: true, channel: true, status: true, lastError: true, createdAt: true },
       orderBy: { createdAt: "asc" },
     }),
   ]);
@@ -205,6 +210,7 @@ export async function getOrder(orderId: string) {
     })),
     pendingPaymentId: pending?.id ?? null,
     notes,
+    messages,
     history: history.map((h) => ({
       id: h.id,
       action: h.action as AuditAction,

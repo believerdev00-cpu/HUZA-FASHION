@@ -65,7 +65,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
     if (!serverVerifiedLocal) throw new Error("Database not verified as local: not erasing anything.");
     const db = m.db();
     await db.$executeRawUnsafe(`
-      TRUNCATE "Payment", "StockReservation", "CustomDesignPhoto", "OrderItemMeasurement",
+      TRUNCATE "Notification", "Payment", "StockReservation", "CustomDesignPhoto", "OrderItemMeasurement",
         "OrderPersonalData", "OrderItem", "Order", "RequestedMeasurementMonth",
         "RequestedMeasurementGroup", "MeasurementSet", "OutfitPhoto", "Outfit",
         "MeasurementTemplate", "RateLimitBucket", "Settings", "AdminUser", "Employee", "DeliveryZone", "Occasion" CASCADE`);
@@ -1011,6 +1011,98 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.ok(await st.bcrypt.compare("new-password-456", row.passwordHash));
       assert.ok(!(await st.bcrypt.compare("old-password-123", row.passwordHash)));
       assert.equal(await m.db().auditEvent.count({ where: { action: "STAFF_CHANGED", detail: { contains: "password" } } }), 1);
+    });
+  });
+
+  describe("notifications", () => {
+    let n: Awaited<ReturnType<typeof loadNotify>>;
+    async function loadNotify() {
+      return { ...(await import("@/lib/notify")), ...(await import("@/lib/orders/place")), ...(await import("@/lib/privacy/purge")) };
+    }
+    const realFetch = globalThis.fetch;
+    let calls: { url: string; body: string }[] = [];
+    let respond = 200;
+    const saved: Record<string, string | undefined> = {};
+    const ENV = { RESEND_API_KEY: "re_test", EMAIL_FROM: "Huza <orders@test.local>", WHATSAPP_ACCESS_TOKEN: "wa_test", WHATSAPP_PHONE_NUMBER_ID: "123", APP_URL: "https://huza.example" };
+
+    beforeEach(async () => {
+      n ??= await loadNotify();
+      for (const [k, v] of Object.entries(ENV)) { saved[k] = process.env[k]; process.env[k] = v; }
+      calls = [];
+      respond = 200;
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        calls.push({ url: String(url), body: String(init.body) });
+        return new Response("{}", { status: respond });
+      }) as typeof fetch;
+      const db = m.db();
+      await db.settings.update({ where: { id: 1 }, data: { ordersOpen: true, enabledPaymentMethods: ["CASH_ON_DELIVERY"], depositPercent: 50 } });
+      await db.deliveryZone.create({ data: { name: "Kigali", feeRwf: 2000 } });
+      await db.adminUser.create({ data: { name: "Admin", email: "admin@test.local", passwordHash: "x" } });
+    });
+    after(() => {
+      globalThis.fetch = realFetch;
+      for (const k of Object.keys(ENV)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+    });
+
+    const order = async (email?: string) => {
+      const zone = await m.db().deliveryZone.findFirstOrThrow();
+      return n.placeOrder({ name: "Private Client", phone: "0788 555 444", email, address: "Secret Street 9", zoneId: zone.id, consent: true, type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 91, waist: 71 } });
+    };
+
+    it("an order queues the client's email and WhatsApp and the admin's email, with no personal data stored", async () => {
+      const o = await order("client@test.local");
+      const rows = await m.db().notification.findMany({ where: { orderId: o.orderId }, orderBy: { event: "asc" } });
+      assert.deepEqual(rows.map((r) => `${r.event}/${r.toClient ? "client" : "admin"}/${r.channel}`).sort(), ["new_order/admin/EMAIL", "order_received/client/EMAIL", "order_received/client/WHATSAPP"]);
+      const r = await n.deliverPending();
+      assert.deepEqual(r, { sent: 3, skipped: 0, failed: 0 });
+      const wa = calls.find((c) => c.url.includes("graph.facebook.com"))!;
+      assert.match(wa.body, /"to":"250788555444"/);
+      assert.match(wa.body, /huza_order_update/);
+      const all = calls.map((c) => c.body).join(" ");
+      assert.ok(!all.includes("Secret Street") && !all.includes("Private Client") && !all.includes("91"), "no address, name or measurements in messages");
+      assert.ok(calls.some((c) => c.body.includes("admin@test.local")));
+      const stored = JSON.stringify(await m.db().notification.findMany());
+      assert.ok(!stored.includes("0788") && !stored.includes("+250") && !stored.includes("client@test.local"), "outbox holds no contact details");
+    });
+
+    it("skips email when the client gave none, and everything once the details are deleted", async () => {
+      const o = await order();
+      await n.deliverPending();
+      const email = await m.db().notification.findFirstOrThrow({ where: { orderId: o.orderId, toClient: true, channel: "EMAIL" } });
+      assert.equal(email.status, "SKIPPED");
+      await m.db().$transaction(async (tx) => {
+        await tx.orderPersonalData.delete({ where: { orderId: o.orderId } });
+        await tx.order.update({ where: { id: o.orderId }, data: { personalDataDeletedAt: new Date() } });
+        await tx.notification.create({ data: { event: "delivered", toClient: true, channel: "WHATSAPP", orderId: o.orderId } });
+      });
+      calls = [];
+      const r = await n.deliverPending();
+      assert.equal(r.skipped, 1);
+      assert.equal(calls.length, 0);
+    });
+
+    it("retries a failing provider, then gives up as FAILED", async () => {
+      respond = 500;
+      const o = await order("client@test.local");
+      for (let i = 0; i < n.MAX_ATTEMPTS; i++) await n.deliverPending();
+      const rows = await m.db().notification.findMany({ where: { orderId: o.orderId } });
+      assert.ok(rows.every((r) => r.status === "FAILED" && r.attempts === n.MAX_ATTEMPTS && /HTTP 500/.test(r.lastError ?? "")));
+      calls = [];
+      await n.deliverPending();
+      assert.equal(calls.length, 0);
+    });
+
+    it("two delivery runs at once send each message only once", async () => {
+      await order("client@test.local");
+      await Promise.all([n.deliverPending(), n.deliverPending(), n.deliverPending()]);
+      assert.equal(calls.length, 3);
+      assert.equal(await m.db().notification.count({ where: { status: "SENT" } }), 3);
+    });
+
+    it("with no channel set up, nothing is queued and ordering still works", async () => {
+      for (const k of Object.keys(ENV)) delete process.env[k];
+      const o = await order("client@test.local");
+      assert.equal(await m.db().notification.count({ where: { orderId: o.orderId } }), 0);
     });
   });
 

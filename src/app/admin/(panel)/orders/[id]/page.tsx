@@ -213,6 +213,24 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
         </ol>
       </Section>
 
+      {order.messages.length > 0 && (
+        <Section title="Messages sent" icon="phone">
+          <ol className="grid gap-2 text-sm">
+            {order.messages.map((n) => (
+              <li key={n.id} className="flex flex-wrap justify-between gap-x-4 border-b border-border pb-2">
+                <span>
+                  {n.event.replace(/_/g, " ")} · {n.toClient ? "client" : "admin"} · {n.channel === "EMAIL" ? "email" : "WhatsApp"}
+                </span>
+                <span className={n.status === "FAILED" ? "text-red-800" : "text-muted"}>
+                  {MESSAGE_STATUS[n.status]}
+                  {n.status !== "SENT" && n.lastError ? ` (${n.lastError})` : ""}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+
       {order.stage !== "done" && order.stage !== "cancelled" && (
         <CancelOrder orderId={order.id} paidRwf={m.paidRwf} />
       )}
@@ -220,6 +238,8 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
     </FlashArea>
   );
 }
+
+const MESSAGE_STATUS = { PENDING: "waiting", SENT: "sent", FAILED: "failed", SKIPPED: "not sent" } as const;
 
 /** The ONE main thing to do now. */
 function NextStep({ order, people }: { order: AdminOrderDetail; people: { id: string; name: string; jobTitle: string }[] }) {

@@ -3,6 +3,7 @@ import { releaseExpiredHolds, cancelOrder } from "@/lib/orders/stock";
 import { purgePersonalData } from "@/lib/privacy/purge";
 import { deleteOldRateLimitBuckets } from "@/lib/rate-limit";
 import { getSettings } from "@/lib/settings";
+import { deliverPending } from "@/lib/notify";
 import { deleteAbandonedUploads } from "@/lib/storage/custom-design-photos";
 import { CancelReason, OrderStatus, OrderType } from "@/generated/prisma/enums";
 
@@ -28,6 +29,13 @@ export async function expireUnacceptedQuotes(now = new Date()): Promise<number> 
   return count;
 }
 
+/** Finished message rows (no personal data in them) are kept 90 days for checking, then deleted. */
+export async function deleteOldNotifications(now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const { count } = await db().notification.deleteMany({ where: { status: { not: "PENDING" }, createdAt: { lt: cutoff } } });
+  return count;
+}
+
 async function step<T>(name: string, run: () => Promise<T>): Promise<T | { error: string }> {
   try {
     return await run();
@@ -46,6 +54,9 @@ export async function runDailyJobs(now = new Date()) {
   return {
     expiredHolds: await step("release expired holds", () => releaseExpiredHolds({ now })),
     expiredQuotes: await step("expire unaccepted quotes", () => expireUnacceptedQuotes(now)),
+    // Before the purge: messages about these orders go out while the details still exist.
+    notifications: await step("send waiting messages", () => deliverPending(500)),
+    oldNotifications: await step("delete old message rows", () => deleteOldNotifications(now)),
     personalData: await step("purge personal data", () => purgePersonalData(now)),
     abandonedUploads: await step("delete abandoned uploads", () => deleteAbandonedUploads(now)),
     rateLimitBuckets: await step("delete old rate-limit rows", () => deleteOldRateLimitBuckets(now)),

@@ -6,6 +6,7 @@ import { listZones, readiness } from "@/lib/admin/settings";
 import { getSettings } from "@/lib/settings";
 import { isMomoConfigured } from "@/lib/orders/place";
 import { formatRwf } from "@/lib/format";
+import { channelsOn } from "@/lib/notify";
 import { ButtonForm } from "../form-bits";
 import { deleteZoneAction, ordersOpenAction, zoneActiveAction } from "./actions";
 import { PasswordForm, PaymentsForm, RulesForm, ShopForm, ZoneForm } from "./forms";
@@ -130,6 +131,14 @@ async function Settings() {
         <RulesForm rules={s} />
       </section>
 
+      {/* ── Messages ── */}
+      <section aria-labelledby="messages" className={box}>
+        <h2 id="messages" className="text-lg font-semibold">
+          Messages to clients
+        </h2>
+        <MessagesStatus />
+      </section>
+
       {/* ── Password ── */}
       <section aria-labelledby="password" className={box}>
         <h2 id="password" className="text-lg font-semibold">
@@ -139,5 +148,21 @@ async function Settings() {
         <PasswordForm />
       </section>
     </>
+  );
+}
+
+function MessagesStatus() {
+  const on = channelsOn();
+  return (
+    <div className="mt-1 grid gap-1 text-sm">
+      <p>
+        Email: <strong>{on.email ? "on" : "off"}</strong> · WhatsApp: <strong>{on.whatsapp ? "on" : "off"}</strong>
+      </p>
+      <p className="text-muted">
+        Clients get a message when their order is received, priced, paid, sewn, ready, on its way, delivered, cancelled or refunded; you get an
+        email for new orders, payments to check, accepted prices and popular sizes. Messages are switched on in the website&apos;s technical settings
+        (email: Resend; WhatsApp: Meta Cloud API with an approved template). Without them, clients follow their order on the tracking page.
+      </p>
+    </div>
   );
 }

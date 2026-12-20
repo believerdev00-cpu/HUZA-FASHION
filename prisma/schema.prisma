@@ -242,13 +242,14 @@ model Order {
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
 
-  items        OrderItem[]
-  payments     Payment[]
-  reservations StockReservation[]
-  personal     OrderPersonalData?
-  designPhotos CustomDesignPhoto[]
-  auditEvents  AuditEvent[]
-  staffNotes   StaffNote[]
+  items         OrderItem[]
+  payments      Payment[]
+  reservations  StockReservation[]
+  personal      OrderPersonalData?
+  designPhotos  CustomDesignPhoto[]
+  auditEvents   AuditEvent[]
+  staffNotes    StaffNote[]
+  notifications Notification[]
 
   /// Custom design: Huza's note sent with the price. Cleared by the deletion
   /// job, because staff may mention details from the client's design.
@@ -496,4 +497,43 @@ model StaffNote {
   createdAt DateTime  @default(now())
 
   @@index([orderId, createdAt])
+}
+
+// ════════ NOTIFICATIONS (Step 7) — outbox ════════
+// A row is written in the SAME transaction as the order change it is about,
+// then sent after the response (and retried by the daily job). It holds NO
+// phone number, email or message text: the recipient and text are worked out
+// when sending, so once the client's details are deleted nothing more can be
+// sent to them. See src/lib/notify/.
+
+enum NotificationChannel {
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED // gave up after the last attempt
+  SKIPPED // nobody to send to (no email given, details deleted, channel off)
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  event     String // e.g. "order_received", "price_ready" (src/lib/notify/events.ts)
+  toClient  Boolean // true: the client of the order; false: the admin
+  channel   NotificationChannel
+  status    NotificationStatus  @default(PENDING)
+  orderId   String?
+  order     Order?              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// Plain id of what a non-order alert is about (e.g. a requested-size group).
+  targetId  String?
+  amountRwf Int?
+  attempts  Int                 @default(0)
+  lastError String? // provider error code/text; never personal data
+  createdAt DateTime            @default(now())
+  sentAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([orderId])
 }

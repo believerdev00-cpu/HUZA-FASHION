@@ -1,5 +1,6 @@
 import type { Tx } from "@/lib/db";
 import type { AuditAction, OrderStatus } from "@/generated/prisma/enums";
+import { enqueueForAudit } from "@/lib/notify";
 
 // Append-only audit log (table AuditEvent; a database trigger blocks UPDATE
 // and DELETE). Always write it in the SAME transaction as the change it
@@ -37,4 +38,6 @@ export async function audit(tx: Tx, input: AuditInput): Promise<void> {
       detail: input.detail?.slice(0, 200),
     },
   });
+  // Messages to the client / admin about this change (only if a channel is set up).
+  await enqueueForAudit(tx, input);
 }

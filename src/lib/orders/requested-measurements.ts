@@ -1,5 +1,6 @@
 import type { Tx } from "@/lib/db";
 import { matchSets, type FitField } from "@/lib/collection/fit";
+import { enqueue } from "@/lib/notify";
 
 // Anonymous demand counter (table RequestedMeasurementGroup). When a
 // made-to-measure order's measurements match NO ready size of the outfit,
@@ -70,12 +71,21 @@ export async function countIfNoSetFits(
     ? await tx.requestedMeasurementGroup.update({
         where: { id: existing.id },
         data: { requestCount: { increment: 1 }, lastRequestedAt: now },
-        select: { id: true },
+        select: { id: true, requestCount: true, alertSentAt: true },
       })
     : await tx.requestedMeasurementGroup.create({
         data: { outfitId: input.outfitId, measurements: input.values, requestCount: 1, firstRequestedAt: now, lastRequestedAt: now },
-        select: { id: true },
+        select: { id: true, requestCount: true, alertSentAt: true },
       });
+
+  // Popular: tell the admin once, when the group reaches the threshold.
+  if (!group.alertSentAt) {
+    const { requestAlertThreshold } = (await tx.settings.findUnique({ where: { id: 1 }, select: { requestAlertThreshold: true } })) ?? { requestAlertThreshold: 5 };
+    if (group.requestCount >= requestAlertThreshold) {
+      const marked = await tx.requestedMeasurementGroup.updateMany({ where: { id: group.id, alertSentAt: null }, data: { alertSentAt: now } });
+      if (marked.count === 1) await enqueue(tx, "popular_request", { targetId: group.id });
+    }
+  }
 
   await tx.requestedMeasurementMonth.upsert({
     where: { groupId_month: { groupId: group.id, month } },
