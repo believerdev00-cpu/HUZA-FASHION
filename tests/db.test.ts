@@ -8,6 +8,7 @@
 //   TEST_DATABASE_URL=<that url> npm test
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
+import sharp from "sharp";
 import { refuseNonLocalUrl, refuseNonLoopbackServer } from "@/lib/local-db-guard";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -67,7 +68,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       TRUNCATE "Payment", "StockReservation", "CustomDesignPhoto", "OrderItemMeasurement",
         "OrderPersonalData", "OrderItem", "Order", "RequestedMeasurementMonth",
         "RequestedMeasurementGroup", "MeasurementSet", "OutfitPhoto", "Outfit",
-        "MeasurementTemplate", "RateLimitBucket", "Settings", "AdminUser", "Employee", "DeliveryZone" CASCADE`);
+        "MeasurementTemplate", "RateLimitBucket", "Settings", "AdminUser", "Employee", "DeliveryZone", "Occasion" CASCADE`);
     await db.settings.create({ data: { id: 1 } });
     const t = await db.measurementTemplate.create({
       data: { name: "Dress", fields: [{ key: "bust", label: "Bust" }, { key: "waist", label: "Waist" }] },
@@ -751,6 +752,178 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.equal(order.quoteNote, null);
       assert.ok(order.personalDataDeletedAt);
       assert.equal(await m.db().staffNote.count({ where: { orderId: c.orderId } }), 0);
+    });
+  });
+
+  describe("collection management", () => {
+    let c: Awaited<ReturnType<typeof loadCollection>>;
+    async function loadCollection() {
+      process.env.STORAGE_DRIVER = "local-dev"; // photo files on local disk, no Supabase (refuses production)
+      return {
+        ...(await import("@/lib/collection/admin")),
+        ...(await import("@/lib/collection/occasions")),
+        ...(await import("@/lib/storage")),
+        ...(await import("@/lib/storage/local-dev")),
+      };
+    }
+    let admin: { id: string };
+    const base = { description: "Nice", fabric: "Cotton", audience: "WOMEN" as const, priceRwf: 30000, occasionIds: [] as string[], featured: false, sortOrder: 0 };
+    const auditCount = (action: string) => m.db().auditEvent.count({ where: { action: action as "OUTFIT_CHANGED" } });
+
+    beforeEach(async () => {
+      c ??= await loadCollection();
+      admin = await m.db().adminUser.create({ data: { name: "Admin", email: "admin@test.local", passwordHash: "x" } });
+    });
+
+    it("adds outfits as drafts with a free web address, and audits it", async () => {
+      const a = await c.createOutfit({ ...base, name: "Test Dress", templateId }, admin);
+      const row = await m.db().outfit.findUniqueOrThrow({ where: { id: a.id } });
+      assert.equal(row.status, "DRAFT");
+      assert.equal(row.slug, "test-dress-2"); // "test-dress" is taken by the fixture
+      await assert.rejects(c.createOutfit({ ...base, name: "Other", slug: "test-dress", templateId }, admin), /already uses this web address/);
+      await assert.rejects(c.createOutfit({ ...base, name: "Bad", slug: "Bad Slug!", templateId }, admin), /small letters/);
+      await assert.rejects(c.createOutfit({ ...base, name: "", templateId }, admin), /name/);
+      await assert.rejects(c.createOutfit({ ...base, name: "No price", priceRwf: -1, templateId }, admin), /negative/);
+      assert.equal(await auditCount("OUTFIT_CHANGED"), 1);
+    });
+
+    it("publishes only with a price and a description", async () => {
+      const a = await c.createOutfit({ ...base, name: "Free", priceRwf: 0, templateId }, admin);
+      await assert.rejects(c.setOutfitStatus(a.id, "PUBLISHED", admin), /price/);
+      await c.updateOutfit(a.id, { ...base, name: "Free", description: "", templateId }, admin);
+      await assert.rejects(c.setOutfitStatus(a.id, "PUBLISHED", admin), /description/);
+      await c.updateOutfit(a.id, { ...base, name: "Free", templateId }, admin);
+      await c.setOutfitStatus(a.id, "PUBLISHED", admin);
+      await assert.rejects(c.updateOutfit(a.id, { ...base, name: "Free", priceRwf: 0, templateId }, admin), /needs a price/);
+      await c.setOutfitStatus(a.id, "HIDDEN", admin);
+      assert.equal((await m.db().outfit.findUniqueOrThrow({ where: { id: a.id } })).status, "HIDDEN");
+    });
+
+    it("checks a size's measurements against the template and refuses a second size with the same name", async () => {
+      await assert.rejects(c.addSet(outfitId, { label: "a", measurements: { bust: "90" }, stock: "1" }, admin), /waist/);
+      await assert.rejects(c.addSet(outfitId, { label: "a", measurements: { bust: "90", waist: "999" }, stock: "1" }, admin), /between 1 and 300/);
+      await assert.rejects(c.addSet(outfitId, { label: "a", measurements: { bust: "90", waist: "70" }, stock: "-1" }, admin), /negative/);
+      const s = await c.addSet(outfitId, { label: " a ", measurements: { bust: "90,5", waist: "70" }, stock: "3" }, admin);
+      const row = await m.db().measurementSet.findUniqueOrThrow({ where: { id: s.id } });
+      assert.equal(row.label, "A");
+      assert.deepEqual(row.measurements, { bust: 90.5, waist: 70 });
+      assert.equal(row.stockAvailable, 3);
+      await assert.rejects(c.addSet(outfitId, { label: "A", measurements: { bust: "92", waist: "72" }, stock: "0" }, admin), /already has a size A/);
+    });
+
+    it("adds and removes pieces without ever going below zero, even at the same moment", async () => {
+      const s = await makeSet("A", 3);
+      assert.equal(await c.adjustStock(s.id, 2, "sewn", admin), 5);
+      await assert.rejects(c.adjustStock(s.id, -6, "", admin), /Only 5 pieces/);
+      const results = await Promise.allSettled([c.adjustStock(s.id, -3, "", admin), c.adjustStock(s.id, -3, "", admin)]);
+      assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+      assert.equal(await stockOf(s.id), 2);
+      await assert.rejects(c.adjustStock(s.id, 0, "", admin), /how many/);
+      await assert.rejects(c.adjustStock(s.id, 1001, "", admin), /At most/);
+      assert.equal(await auditCount("STOCK_CHANGED"), 2);
+    });
+
+    it("keeps a size that was ordered: no change of measurements or name, no delete; switching off works", async () => {
+      const s = await makeSet("A", 2);
+      const order = await placeOrder(s.id);
+      await m.db().orderItem.create({ data: { orderId: order.id, outfitId, measurementSetId: s.id, outfitName: "Test Dress", setLabel: "A" } });
+      await assert.rejects(c.updateSet(s.id, { label: "Z", measurements: { bust: "99", waist: "79" } }, admin), /already ordered/);
+      await assert.rejects(c.deleteSet(s.id, admin), /already ordered/);
+      await c.setSetActive(s.id, false, admin);
+      assert.equal((await m.db().measurementSet.findUniqueOrThrow({ where: { id: s.id } })).active, false);
+      assert.equal(await auditCount("SET_ACTIVE_CHANGED"), 1);
+
+      const fresh = await makeSet("B", 0);
+      await c.updateSet(fresh.id, { label: "C", measurements: { bust: "95", waist: "75" } }, admin);
+      assert.equal((await m.db().measurementSet.findUniqueOrThrow({ where: { id: fresh.id } })).label, "C");
+      await c.deleteSet(fresh.id, admin);
+      assert.equal(await m.db().measurementSet.count({ where: { id: fresh.id } }), 0);
+    });
+
+    it("never deletes an outfit that was ordered", async () => {
+      const s = await makeSet("A", 2);
+      const order = await placeOrder(s.id);
+      await m.db().orderItem.create({ data: { orderId: order.id, outfitId, measurementSetId: s.id, outfitName: "Test Dress", setLabel: "A" } });
+      await assert.rejects(c.deleteOutfit(outfitId, admin), /Hide it instead/);
+      assert.equal(await m.db().outfit.count({ where: { id: outfitId } }), 1);
+    });
+
+    it("locks the template once the outfit has sizes; editing a used template makes a new version", async () => {
+      const other = await m.db().measurementTemplate.create({ data: { name: "Shirt", fields: [{ key: "chest", label: "Chest" }] } });
+      await makeSet("A", 1);
+      await assert.rejects(c.updateOutfit(outfitId, { ...base, name: "Test Dress", templateId: other.id }, admin), /template can't change/);
+
+      const r = await m.editTemplateFields(templateId, m.fieldsFromRows([{ key: "bust", label: "Bust" }, { key: "waist", label: "Waist" }, { label: "Hips" }]), admin);
+      assert.deepEqual(r, { newVersion: true, version: 2 });
+      const versions = await m.db().measurementTemplate.findMany({ where: { name: "Dress" }, orderBy: { version: "asc" } });
+      assert.deepEqual(versions.map((v) => [v.version, v.retired]), [[1, true], [2, false]]);
+      assert.equal((await m.db().outfit.findUniqueOrThrow({ where: { id: outfitId } })).templateId, templateId);
+      await assert.rejects(m.editTemplateFields(templateId, m.fieldsFromRows([{ label: "X" }]), admin), /older version|old version/);
+      await assert.rejects(m.deleteTemplate(templateId, admin), /can't be deleted/);
+      await m.deleteTemplate(versions[1]!.id, admin); // unused version 2: deleted, version 1 is current again
+      assert.equal((await m.db().measurementTemplate.findUniqueOrThrow({ where: { id: templateId } })).retired, false);
+      assert.equal(await auditCount("TEMPLATE_CHANGED"), 2);
+    });
+
+    it("turns requested measurements into a size once", async () => {
+      const g = await m.db().requestedMeasurementGroup.create({ data: { outfitId, measurements: { bust: 104, waist: 88 }, requestCount: 6 } });
+      const s = await c.addSetFromRequest(g.id, "d", admin);
+      const set = await m.db().measurementSet.findUniqueOrThrow({ where: { id: s.id } });
+      assert.equal(set.label, "D");
+      assert.equal(set.stockAvailable, 0);
+      assert.deepEqual(set.measurements, { bust: 104, waist: 88 });
+      assert.equal((await m.db().requestedMeasurementGroup.findUniqueOrThrow({ where: { id: g.id } })).addedAsSetId, s.id);
+      await assert.rejects(c.addSetFromRequest(g.id, "E", admin), /already added/);
+      const old = await m.db().requestedMeasurementGroup.create({ data: { outfitId, measurements: { chest: 100 }, requestCount: 2 } });
+      await assert.rejects(c.addSetFromRequest(old.id, "F", admin), /older measurement list/);
+    });
+
+    it("photos: cleaned, ordered, described and removed with their files", async () => {
+      const { access } = await import("node:fs/promises");
+      const exists = (p: string) => access(c.localFilePath(c.OUTFIT_BUCKET, p)).then(() => true, () => false);
+      const png = await sharp({ create: { width: 30, height: 40, channels: 3, background: "#a33" } }).png().toBuffer();
+      const upload = async () => {
+        const slot = await c.createPhotoSlot();
+        await c.uploadFile(c.CUSTOM_DESIGN_BUCKET, slot.path, png, "image/png"); // what the browser's PUT does
+        return slot.path;
+      };
+      const first = await upload();
+      await c.addPhoto(outfitId, first, "", admin);
+      await c.addPhoto(outfitId, await upload(), "Back view", admin);
+      await assert.rejects(c.addPhoto(outfitId, first, "", admin)); // the staging original is gone
+      await assert.rejects(c.addPhoto(outfitId, "orders/x/y.webp", "", admin), /Unknown upload/);
+
+      let photos = await m.db().outfitPhoto.findMany({ where: { outfitId }, orderBy: { sortOrder: "asc" } });
+      assert.equal(photos.length, 2);
+      assert.equal(photos[0]!.alt, "Test Dress");
+      assert.deepEqual([photos[0]!.width, photos[0]!.height], [30, 40]);
+      assert.ok(photos.every((p) => p.storagePath.startsWith(`${outfitId}/`) && p.storagePath.endsWith(".webp")));
+      assert.ok(await exists(photos[0]!.storagePath));
+
+      await c.movePhoto(photos[1]!.id, "up", admin);
+      photos = await m.db().outfitPhoto.findMany({ where: { outfitId }, orderBy: { sortOrder: "asc" } });
+      assert.equal(photos[0]!.alt, "Back view");
+      await assert.rejects(c.updatePhotoAlt(photos[0]!.id, "  ", admin), /Describe/);
+      await c.updatePhotoAlt(photos[0]!.id, "Back", admin);
+
+      await c.deletePhoto(photos[0]!.id, admin);
+      assert.equal(await exists(photos[0]!.storagePath), false);
+
+      // Deleting a never-ordered outfit deletes its remaining photo file too.
+      await c.deleteOutfit(outfitId, admin);
+      assert.equal(await exists(photos[1]!.storagePath), false);
+      assert.equal(await m.db().outfitPhoto.count(), 0);
+    });
+
+    it("occasions: unique names, renaming, and deleting only removes the tag", async () => {
+      const o = await c.createOccasion("Wedding", admin);
+      await assert.rejects(c.createOccasion(" wedding ", admin), /already exists/);
+      await c.updateOutfit(outfitId, { ...base, name: "Test Dress", templateId, occasionIds: [o.id] }, admin);
+      await c.renameOccasion(o.id, "Weddings", admin);
+      assert.equal((await m.db().occasion.findUniqueOrThrow({ where: { id: o.id } })).slug, "weddings");
+      await c.deleteOccasion(o.id, admin);
+      assert.equal(await m.db().outfit.count({ where: { id: outfitId } }), 1);
+      assert.equal(await auditCount("OCCASION_CHANGED"), 3);
     });
   });
 

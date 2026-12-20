@@ -5,7 +5,8 @@ import sharp from "sharp";
 import { generateTrackingCode, normalizeTrackingCode } from "@/lib/orders/tracking-code";
 import { normalizePhone } from "@/lib/phone";
 import { detectImageKind, InvalidPhotoError, sanitizePhoto } from "@/lib/storage/custom-design-photos";
-import { measurementsSchema, templateFieldsSchema } from "@/lib/collection/templates";
+import { CollectionError, fieldsFromRows, labelToKey, measurementsSchema, templateFieldsSchema } from "@/lib/collection/templates";
+import { slugify } from "@/lib/collection/slug";
 import { matchSets, sanitizeProfile } from "@/lib/collection/fit";
 import { refuseNonLocalUrl, refuseNonLoopbackServer } from "@/lib/local-db-guard";
 import { orderStage, type StageInput } from "@/lib/orders/stage";
@@ -341,5 +342,42 @@ describe("cancelled orders with money to give back", () => {
   it("is never a stage an order's status leads to", () => {
     assert.ok(STAGES.includes("refund_due"));
     assert.ok(!inStage(card("to_sew", 0), "refund_due"));
+  });
+});
+
+describe("collection admin helpers", () => {
+  it("makes web addresses from names", () => {
+    assert.equal(slugify("Kitenge Wrap Dress"), "kitenge-wrap-dress");
+    assert.equal(slugify("  Robe d'été — Ceremony!! "), "robe-d-ete-ceremony");
+    assert.equal(slugify("!!!"), "");
+    assert.ok(slugify("a ".repeat(100)).length <= 80);
+    assert.ok(!slugify("a ".repeat(100)).endsWith("-"));
+  });
+
+  it("makes measurement keys from labels", () => {
+    assert.equal(labelToKey("Sleeve length"), "sleeveLength");
+    assert.equal(labelToKey("Bust"), "bust");
+    assert.equal(labelToKey("2nd hip"), "m2ndHip");
+  });
+
+  it("keeps existing keys when labels are renamed, and makes new keys unique", () => {
+    const fields = fieldsFromRows([
+      { key: "length", label: "Full length" },
+      { key: "", label: "Waist" },
+      { key: "", label: "waist" },
+      { key: "", label: "   " },
+    ]);
+    assert.deepEqual(fields, [
+      { key: "length", label: "Full length" },
+      { key: "waist", label: "Waist" },
+      { key: "waist2", label: "waist" },
+    ]);
+    assert.ok(templateFieldsSchema.safeParse(fields).success);
+  });
+
+  it("refuses an empty or duplicated measurement list", () => {
+    assert.throws(() => fieldsFromRows([{ label: " " }]), CollectionError);
+    assert.throws(() => fieldsFromRows([{ key: "bust", label: "Bust" }, { key: "bust", label: "Bust again" }]), CollectionError);
+    assert.throws(() => fieldsFromRows([{ label: "x".repeat(41) }]), CollectionError);
   });
 });

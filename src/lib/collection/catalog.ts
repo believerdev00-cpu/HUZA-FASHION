@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { parseTemplateFields, type TemplateFields } from "@/lib/collection/templates";
 import type { AudienceKey } from "@/lib/format";
-import { OUTFIT_BUCKET } from "@/lib/storage";
+import { outfitPhotoUrl } from "@/lib/collection/photo-url";
 
 // Read-only Collection data for the client pages. Results are cached for a
 // few minutes and tagged, so admin edits and orders (which change stock) can
@@ -103,7 +103,6 @@ async function loadCollection(): Promise<CatalogOutfit[]> {
     },
   });
 
-  const base = publicPhotoBase();
   return outfits.map((o) => ({
     slug: o.slug,
     name: o.name,
@@ -113,14 +112,10 @@ async function loadCollection(): Promise<CatalogOutfit[]> {
     priceRwf: o.priceRwf,
     featured: o.featured,
     occasions: o.occasions,
-    photos: base
-      ? o.photos.map((p) => ({
-          url: `${base}/${p.storagePath.split("/").map(encodeURIComponent).join("/")}`,
-          alt: p.alt,
-          width: p.width,
-          height: p.height,
-        }))
-      : [],
+    photos: o.photos.flatMap((p) => {
+      const url = outfitPhotoUrl(p.storagePath);
+      return url ? [{ url, alt: p.alt, width: p.width, height: p.height }] : [];
+    }),
     templateName: o.template.name,
     fields: parseTemplateFields(o.template.fields),
     sets: o.sets.map((s) => ({
@@ -149,11 +144,6 @@ async function loadShopInfo(): Promise<ShopInfo> {
   };
 }
 
-/** Public URL prefix of the Collection photo bucket, or null when storage isn't configured. */
-function publicPhotoBase(): string | null {
-  const url = process.env.SUPABASE_URL?.replace(/\/+$/, "");
-  return url ? `${url}/storage/v1/object/public/${OUTFIT_BUCKET}` : null;
-}
 
 // ─── Order options (Step 3) ─────────────────────────────────────────────
 // What the order forms need. Cached with SHOP_TAG: the admin refreshes it

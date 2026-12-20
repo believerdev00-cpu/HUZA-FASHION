@@ -440,6 +440,9 @@ enum AuditAction {
   NOTE_ADDED
   REFUND_RECORDED
   REFUND_CLOSED // the admin decided nothing more will be refunded on a cancelled order
+  OUTFIT_CHANGED // outfit added, edited, published/hidden, photos, deleted
+  TEMPLATE_CHANGED // measurement template added, new version, deleted
+  OCCASION_CHANGED
 }
 
 model AuditEvent {

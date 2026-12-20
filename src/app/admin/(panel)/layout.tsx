@@ -27,6 +27,10 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
               <Icon name="list" />
               Orders
             </Link>
+            <Link href="/admin/collection" className="flex items-center gap-2 rounded-md px-3 py-3 font-medium">
+              <Icon name="shirt" />
+              Collection
+            </Link>
             <Link href="/admin/personnel" className="flex items-center gap-2 rounded-md px-3 py-3 font-medium">
               <Icon name="users" />
               Personnel

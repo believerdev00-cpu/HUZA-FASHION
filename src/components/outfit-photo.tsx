@@ -27,6 +27,8 @@ export function OutfitPhoto({
           loading={eager ? "eager" : "lazy"}
           fetchPriority={eager ? "high" : "auto"}
           className="object-cover"
+          // Local development photos (./.dev-storage) skip the image optimizer.
+          unoptimized={photo.url.startsWith("/api/dev-storage/")}
         />
       ) : (
         <div className="flex h-full items-center justify-center p-4 text-center text-sm text-muted" aria-label={name}>
