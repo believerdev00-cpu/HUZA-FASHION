@@ -402,3 +402,36 @@ describe("notifications", () => {
     assert.match(messageFor("cancelled", { business: "H", appUrl: null, trackingCode: "X", refundDueRwf: 5000 }).text, /refund 5,000/);
   });
 });
+
+describe("reports", () => {
+  it("read the period in Kigali time, fix reversed or bad dates, and cap the length", async () => {
+    const { parseRange, bucketKey, kigaliDay } = await import("@/lib/reports");
+    const now = new Date("2026-12-20T23:30:00Z"); // already 21 Dec in Kigali
+    assert.equal(kigaliDay(now), "2026-12-21");
+    const r = parseRange("2026-12-01", "2026-12-03", now);
+    assert.equal(r.from.toISOString(), "2026-11-30T22:00:00.000Z");
+    assert.equal(r.to.toISOString(), "2026-12-03T22:00:00.000Z");
+    assert.equal(r.days, 3);
+    assert.equal(r.bucket, "day");
+    const swapped = parseRange("2026-12-03", "2026-12-01", now);
+    assert.deepEqual([swapped.fromDay, swapped.toDay], ["2026-12-01", "2026-12-03"]);
+    const bad = parseRange("'; drop", "2026-02-30", now);
+    assert.deepEqual([bad.fromDay, bad.toDay, bad.days], ["2026-11-22", "2026-12-21", 30]);
+    const huge = parseRange("1990-01-01", "2026-12-20", now);
+    assert.ok(huge.days <= 3 * 366 && huge.bucket === "month");
+    assert.equal(bucketKey(new Date("2026-12-20T22:30:00Z"), "day"), "2026-12-21");
+    assert.equal(bucketKey(new Date("2026-12-20T10:00:00Z"), "week"), "2026-12-14");
+    assert.equal(bucketKey(new Date("2026-12-31T22:30:00Z"), "month"), "2027-01");
+  });
+
+  it("CSV cells are quoted and spreadsheet formulas are neutralised", async () => {
+    const { csvCell, toCsv } = await import("@/lib/reports");
+    assert.equal(csvCell("=HYPERLINK(\"x\")"), `"'=HYPERLINK(""x"")"`);
+    assert.equal(csvCell("+250"), "'+250");
+    assert.equal(csvCell("@SUM(A1)"), "'@SUM(A1)");
+    assert.equal(csvCell(-5000), "-5000"); // numbers stay numbers
+    assert.equal(csvCell("a,b"), `"a,b"`);
+    assert.equal(csvCell(null), "");
+    assert.ok(toCsv(["A"], [[1]]).startsWith("\uFEFFA\r\n1"));
+  });
+});

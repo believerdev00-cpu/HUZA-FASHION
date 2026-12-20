@@ -1106,4 +1106,58 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
     });
   });
 
+  describe("reports", () => {
+    it("counts orders, money and refunds by Kigali date, and exports without personal data", async () => {
+      const rep = await import("@/lib/reports");
+      const db = m.db();
+      const zone = await db.deliveryZone.create({ data: { name: "Report zone", feeRwf: 1000 } });
+      const person = await db.employee.create({ data: { name: "Rider One", jobTitle: "Delivery" } });
+      const mk = (createdAt: string, extra: object = {}) =>
+        db.order.create({
+          data: { trackingCode: m.generateTrackingCode(), type: "READY_MADE", depositPercent: 100, totalRwf: 20000, subtotalRwf: 19000, deliveryFeeRwf: 1000, createdAt: new Date(createdAt), ...extra },
+        });
+      // 30 Nov 23:30 Kigali = 30 Nov 21:30 UTC: outside 1–3 Dec.
+      await mk("2026-11-30T21:30:00Z");
+      // 1 Dec 00:30 Kigali = 30 Nov 22:30 UTC: inside.
+      const a = await mk("2026-11-30T22:30:00Z", {
+        status: "DELIVERED", deliveredAt: new Date("2026-12-02T10:00:00Z"), amountPaidRwf: 20000, deliveryZoneId: zone.id, deliveryZoneName: zone.name, assignedToId: person.id,
+        items: { create: { outfitName: "Report Dress", setLabel: "M", quantity: 2, unitPriceRwf: 9500 } },
+        personal: { create: { name: "Secret Name", phone: "+250788999888", address: "Hidden Road 1" } },
+      });
+      const b = await mk("2026-12-02T08:00:00Z", { status: "CANCELLED", cancelledAt: new Date("2026-12-02T09:00:00Z"), cancelReason: "STAFF", amountPaidRwf: 0, refundDueRwf: 0 });
+      await mk("2026-12-03T08:00:00Z", { type: "CUSTOM_DESIGN", totalRwf: 50000, amountPaidRwf: 0, items: { create: { outfitName: "=cmd|' /C calc'!A0" } } });
+      await db.payment.create({ data: { orderId: a.id, kind: "FULL", method: "MTN_MOMO", provider: "manual", providerRef: "momo:TX123", amountRwf: 20000, status: "SUCCEEDED", paidAt: new Date("2026-12-01T09:00:00Z") } });
+      await db.payment.create({ data: { orderId: b.id, kind: "REFUND", method: "MTN_MOMO", provider: "manual", amountRwf: 3000, status: "SUCCEEDED", paidAt: new Date("2026-12-02T09:30:00Z") } });
+      await db.payment.create({ data: { orderId: b.id, kind: "FULL", method: "CASH_ON_DELIVERY", provider: "manual", amountRwf: 7000, status: "FAILED", paidAt: new Date("2026-12-02T09:30:00Z") } });
+
+      const range = rep.parseRange("2026-12-01", "2026-12-03", new Date("2026-12-20T10:00:00Z"));
+      const r = await rep.getReport(range);
+      assert.equal(r.orders.placed, 3);
+      assert.deepEqual(r.orders.byType, { READY_MADE: 2, MADE_TO_MEASURE: 0, CUSTOM_DESIGN: 1 });
+      assert.equal(r.orders.delivered, 1);
+      assert.equal(r.orders.averageDeliveredRwf, 20000);
+      assert.deepEqual(r.orders.cancelledBy, [{ reason: "STAFF", count: 1 }]);
+      assert.equal(r.money.receivedRwf, 20000); // the FAILED payment is not counted
+      assert.equal(r.money.refundedRwf, 3000);
+      assert.equal(r.money.netRwf, 17000);
+      assert.deepEqual(r.topOutfits[0], { name: "Report Dress", pieces: 2 });
+      assert.deepEqual(r.zones, [{ zone: "Report zone", count: 1 }]);
+      assert.deepEqual(r.deliveryPeople, [{ name: "Rider One", count: 1 }]);
+      assert.deepEqual(r.series.orders.map((s) => s.key), ["2026-12-01", "2026-12-02", "2026-12-03"]);
+      assert.deepEqual(r.series.orders.map((s) => s.READY_MADE + s.CUSTOM_DESIGN), [1, 1, 1]);
+      assert.deepEqual(r.series.money.map((s) => [s.received, s.refunded]), [[20000, 0], [0, 3000], [0, 0]]);
+      // Open order (custom, 50,000 unpaid) and the one placed before the range (20,000 unpaid).
+      assert.equal(r.money.openOrdersOweRwf, 70000);
+
+      const orders = await rep.exportOrders(range);
+      const payments = await rep.exportPayments(range);
+      assert.equal(orders.trim().split("\r\n").length, 4);
+      assert.match(orders, /Report Dress \(M\) x2/);
+      assert.match(orders, /'=cmd/);
+      assert.match(payments, /TX123/);
+      assert.match(payments, /,-3000,/);
+      for (const csv of [orders, payments]) assert.ok(!/Secret Name|788999888|Hidden Road/.test(csv), "no personal data in exports");
+    });
+  });
+
 });
