@@ -45,7 +45,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const passwordOk = await bcrypt.compare(password, admin?.passwordHash ?? getDummyHash());
         if (!admin || !passwordOk || !admin.active) return null;
 
-        return { id: admin.id, name: admin.name, email: admin.email };
+        return { id: admin.id, name: admin.name, email: admin.email, sessionVersion: admin.sessionVersion };
       },
     }),
   ],

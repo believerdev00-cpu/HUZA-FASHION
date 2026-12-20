@@ -927,4 +927,91 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
     });
   });
 
+  describe("settings and delivery", () => {
+    let st: Awaited<ReturnType<typeof loadSettings>>;
+    async function loadSettings() {
+      return { ...(await import("@/lib/admin/settings")), bcrypt: (await import("bcryptjs")).default };
+    }
+    let admin: { id: string };
+    const settings = () => m.db().settings.findUniqueOrThrow({ where: { id: 1 } });
+    const rules = { depositPercent: "50", stockHoldHours: "48", quoteExpiryDays: "14", personalDataRetentionDays: "30", fitMarginCm: "2", requestGroupMarginCm: "2", requestAlertThreshold: "5" };
+
+    beforeEach(async () => {
+      st ??= await loadSettings();
+      admin = await m.db().adminUser.create({ data: { name: "Admin", email: "admin@test.local", passwordHash: await st.bcrypt.hash("old-password-123", 4) } });
+    });
+
+    it("won't open orders until a zone, a payment method, a contact number and a published outfit exist", async () => {
+      await m.db().settings.update({ where: { id: 1 }, data: { enabledPaymentMethods: [] } });
+      const missing = await st.readiness();
+      assert.equal(missing.length, 3); // the fixture outfit is published
+      await assert.rejects(st.setOrdersOpen(true, admin), /Not ready yet/);
+      await st.saveZone(null, { name: "Kigali – Gasabo", feeRwf: "2,500" }, admin);
+      await st.updatePayments({ cash: true, momoNumber: "", momoAccountName: "" }, admin);
+      await st.updateShopDetails({ businessName: "Huza Fashion", phone: "0788 123 456", whatsappNumber: "", email: "", address: "", openingHours: "" }, admin);
+      assert.deepEqual(await st.readiness(), []);
+      await st.setOrdersOpen(true, admin);
+      assert.equal((await settings()).ordersOpen, true);
+      assert.equal((await settings()).phone, "+250788123456");
+    });
+
+    it("while open, keeps at least one zone, one payment method and a contact number", async () => {
+      const zone = await m.db().deliveryZone.create({ data: { name: "Kigali", feeRwf: 2000 } });
+      await m.db().settings.update({ where: { id: 1 }, data: { ordersOpen: true, enabledPaymentMethods: ["CASH_ON_DELIVERY"], phone: "+250788123456" } });
+      await assert.rejects(st.setZoneActive(zone.id, false, admin), /keep at least one zone/);
+      await assert.rejects(st.deleteZone(zone.id, admin), /keep at least one zone/);
+      await assert.rejects(st.updatePayments({ cash: false, momoNumber: "", momoAccountName: "" }, admin), /at least one way to pay/);
+      await assert.rejects(st.updateShopDetails({ businessName: "Huza", phone: "", whatsappNumber: "", email: "", address: "", openingHours: "" }, admin), /phone or WhatsApp/);
+      await st.setOrdersOpen(false, admin);
+      await st.setZoneActive(zone.id, false, admin);
+      assert.equal((await m.db().deliveryZone.findUniqueOrThrow({ where: { id: zone.id } })).active, false);
+    });
+
+    it("zones: unique names, valid fees, and a used zone can't be deleted", async () => {
+      await st.saveZone(null, { name: "Kicukiro", feeRwf: "3000" }, admin);
+      await assert.rejects(st.saveZone(null, { name: "Kicukiro", feeRwf: "1" }, admin), /already exists/);
+      await assert.rejects(st.saveZone(null, { name: "Bad", feeRwf: "-5" }, admin), /negative/);
+      await assert.rejects(st.saveZone(null, { name: "", feeRwf: "5" }, admin), /zone name/);
+      const zone = await m.db().deliveryZone.findFirstOrThrow({ where: { name: "Kicukiro" } });
+      const s = await makeSet("A", 1);
+      const order = await placeOrder(s.id);
+      await m.db().order.update({ where: { id: order.id }, data: { deliveryZoneId: zone.id } });
+      await assert.rejects(st.deleteZone(zone.id, admin), /Switch it off instead/);
+      await st.saveZone(zone.id, { name: "Kicukiro", feeRwf: "3500" }, admin);
+      const a = await m.db().auditEvent.findFirstOrThrow({ where: { action: "ZONE_CHANGED", targetId: zone.id }, orderBy: { createdAt: "desc" } });
+      assert.match(a.detail ?? "", /3000 → 3500/);
+    });
+
+    it("payments: MoMo needs both the number and the name", async () => {
+      await assert.rejects(st.updatePayments({ cash: true, momoNumber: "0788 000 111", momoAccountName: "" }, admin), /both/);
+      await assert.rejects(st.updatePayments({ cash: true, momoNumber: "12", momoAccountName: "Huza Ltd" }, admin), /valid MoMo number/);
+      await st.updatePayments({ cash: false, momoNumber: "0788 000 111", momoAccountName: "Huza Ltd" }, admin);
+      const s = await settings();
+      assert.deepEqual([s.momoNumber, s.momoAccountName, s.enabledPaymentMethods], ["+250788000111", "Huza Ltd", []]);
+    });
+
+    it("order rules are checked and the change is recorded", async () => {
+      await assert.rejects(st.updateOrderRules({ ...rules, depositPercent: "5" }, admin), /at least 10/);
+      await assert.rejects(st.updateOrderRules({ ...rules, fitMarginCm: "11" }, admin), /at most 10/);
+      await assert.rejects(st.updateOrderRules({ ...rules, personalDataRetentionDays: "x" }, admin));
+      await st.updateOrderRules({ ...rules, depositPercent: "60", fitMarginCm: "2.5" }, admin);
+      const s = await settings();
+      assert.deepEqual([s.depositPercent, s.fitMarginCm], [60, 2.5]);
+      const a = await m.db().auditEvent.findFirstOrThrow({ where: { action: "SETTINGS_CHANGED" }, orderBy: { createdAt: "desc" } });
+      assert.match(a.detail ?? "", /deposit % 50 → 60/);
+    });
+
+    it("password change: checks the current one, then logs out every session", async () => {
+      await assert.rejects(st.changeAdminPassword(admin.id, { current: "wrong-password-1", next: "new-password-456", confirm: "new-password-456" }), /current password is wrong/);
+      await assert.rejects(st.changeAdminPassword(admin.id, { current: "old-password-123", next: "new-password-456", confirm: "other-password-789" }), /not the same/);
+      await assert.rejects(st.changeAdminPassword(admin.id, { current: "old-password-123", next: "short", confirm: "short" }), /at least 12/);
+      await st.changeAdminPassword(admin.id, { current: "old-password-123", next: "new-password-456", confirm: "new-password-456" });
+      const row = await m.db().adminUser.findUniqueOrThrow({ where: { id: admin.id } });
+      assert.equal(row.sessionVersion, 1);
+      assert.ok(await st.bcrypt.compare("new-password-456", row.passwordHash));
+      assert.ok(!(await st.bcrypt.compare("old-password-123", row.passwordHash)));
+      assert.equal(await m.db().auditEvent.count({ where: { action: "STAFF_CHANGED", detail: { contains: "password" } } }), 1);
+    });
+  });
+
 });

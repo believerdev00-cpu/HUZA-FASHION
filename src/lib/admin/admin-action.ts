@@ -8,6 +8,7 @@ import { NoteError } from "@/lib/orders/notes";
 import { RefundError } from "@/lib/orders/refunds";
 import { EmployeeError } from "@/lib/admin/employees";
 import { CollectionError } from "@/lib/collection/templates";
+import { SettingsError } from "@/lib/admin/settings";
 
 // EVERY admin server action on an order goes through runOrderAction. Server
 // actions are public endpoints: anyone can POST to them, so this checks, on
@@ -28,7 +29,8 @@ export function isUserError(error: unknown): error is Error {
     error instanceof NoteError ||
     error instanceof RefundError ||
     error instanceof EmployeeError ||
-    error instanceof CollectionError
+    error instanceof CollectionError ||
+    error instanceof SettingsError
   );
 }
 

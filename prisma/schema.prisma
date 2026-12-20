@@ -27,13 +27,15 @@ datasource db {
 // they stay only so the history still shows who did what.
 
 model AdminUser {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  active         Boolean  @default(true)
+  /// Raised when the password changes: every session made before is refused.
+  sessionVersion Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   paymentsRecorded Payment[]
   auditEvents      AuditEvent[]

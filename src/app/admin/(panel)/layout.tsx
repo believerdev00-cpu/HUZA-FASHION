@@ -35,6 +35,10 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
               <Icon name="users" />
               Personnel
             </Link>
+            <Link href="/admin/settings" className="flex items-center gap-2 rounded-md px-3 py-3 font-medium">
+              <Icon name="gear" />
+              Settings
+            </Link>
           </nav>
           <Suspense fallback={null}>
             <Who />

@@ -19,11 +19,17 @@ export const authConfig = {
       return Boolean(auth?.user);
     },
     jwt({ token, user }) {
-      if (user) token.sub = user.id;
+      if (user) {
+        token.sub = user.id;
+        // Copied at login; a password change raises the account's number,
+        // so this session is then refused by requireAdmin().
+        token.sv = (user as { sessionVersion?: number }).sessionVersion ?? 0;
+      }
       return token;
     },
     session({ session, token }) {
       if (token.sub) session.user.id = token.sub;
+      session.user.sessionVersion = typeof token.sv === "number" ? token.sv : 0;
       return session;
     },
   },
@@ -31,6 +37,6 @@ export const authConfig = {
 
 declare module "next-auth" {
   interface Session {
-    user: { id: string; name?: string | null; email?: string | null };
+    user: { id: string; name?: string | null; email?: string | null; sessionVersion?: number };
   }
 }

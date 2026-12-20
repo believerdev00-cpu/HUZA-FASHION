@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/auth/admin";
 import { inStage, listOrders, listPaymentsRecordedToday } from "@/lib/orders/admin-queries";
 import { STAGE_TEXT, type Stage } from "@/lib/orders/stage";
 import { formatRwf } from "@/lib/format";
+import { getSettings } from "@/lib/settings";
 import { Icon, STAGE_ICON } from "./ui";
 
 export const metadata: Metadata = { title: "Home" };
@@ -37,13 +38,21 @@ const CARDS: Stage[] = [
 async function Dashboard() {
   await connection();
   const admin = await requireAdmin();
-  const [orders, recorded] = await Promise.all([listOrders(), listPaymentsRecordedToday()]);
+  const [orders, recorded, settings] = await Promise.all([listOrders(), listPaymentsRecordedToday(), getSettings()]);
   const count = (s: Stage) => orders.filter((o) => inStage(o, s)).length;
 
   return (
     <>
       <h1 className="text-2xl font-semibold">Hello, {admin.name.split(" ")[0]}</h1>
       <p className="mt-1 text-muted">What needs doing today.</p>
+      {!settings.ordersOpen && (
+        <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
+          Online orders are closed: clients can browse but not order.{" "}
+          <Link href="/admin/settings" className="font-medium underline underline-offset-4">
+            Open them in Settings
+          </Link>
+        </p>
+      )}
 
       <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {CARDS.map((stage) => {
