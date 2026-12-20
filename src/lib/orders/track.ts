@@ -60,7 +60,7 @@ export type TrackingView = {
   lastRejected: { kind: PaymentKind; at: Date } | null;
   quote: { priceRwf: number | null; note: string | null; sentAt: Date | null; acceptedAt: Date | null } | null;
   momo: { number: string; accountName: string } | null;
-  cancelled: { at: Date | null; reason: "by_huza" | "not_confirmed" | "quote_expired" | "refused" } | null;
+  cancelled: { at: Date | null; reason: "by_huza" | "not_confirmed" | "quote_expired" | "declined" | "refused" } | null;
   timeline: { status: OrderStatus; at: Date }[];
 };
 
@@ -148,6 +148,8 @@ export async function getTrackingView(orderId: string): Promise<TrackingView | n
                 ? "not_confirmed"
                 : order.cancelReason === CancelReason.QUOTE_EXPIRED
                   ? "quote_expired"
+                  : order.cancelReason === CancelReason.QUOTE_DECLINED
+                    ? "declined"
                   : order.cancelReason === CancelReason.REFUSED_AT_DOOR
                     ? "refused"
                     : "by_huza",

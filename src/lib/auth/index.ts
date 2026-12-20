@@ -16,7 +16,7 @@ const loginSchema = z.object({
 });
 
 // Compared against when the email is unknown, so a wrong email takes as long
-// as a wrong password and doesn't reveal which staff emails exist.
+// as a wrong password and doesn't reveal which email the admin uses.
 let dummyHash: string | undefined;
 function getDummyHash() {
   dummyHash ??= bcrypt.hashSync("not-a-real-password", 12);
@@ -41,11 +41,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         ]);
         if (!byIp.allowed || !byEmail.allowed) throw new TooManyAttempts();
 
-        const staff = await db().staffUser.findUnique({ where: { email } });
-        const passwordOk = await bcrypt.compare(password, staff?.passwordHash ?? getDummyHash());
-        if (!staff || !passwordOk || !staff.active) return null;
+        const admin = await db().adminUser.findUnique({ where: { email } });
+        const passwordOk = await bcrypt.compare(password, admin?.passwordHash ?? getDummyHash());
+        if (!admin || !passwordOk || !admin.active) return null;
 
-        return { id: staff.id, name: staff.name, email: staff.email, role: staff.role };
+        return { id: admin.id, name: admin.name, email: admin.email };
       },
     }),
   ],
@@ -55,7 +55,7 @@ export const PASSWORD_MIN_LENGTH = 12;
 
 export async function hashPassword(password: string): Promise<string> {
   if (password.length < PASSWORD_MIN_LENGTH) {
-    throw new Error(`Staff passwords must be at least ${PASSWORD_MIN_LENGTH} characters.`);
+    throw new Error(`The admin password must be at least ${PASSWORD_MIN_LENGTH} characters.`);
   }
   return bcrypt.hash(password, 12);
 }

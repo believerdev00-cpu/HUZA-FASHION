@@ -20,6 +20,11 @@ if (url) {
 describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local database to run" }, () => {
   // Loaded lazily so the unit tests run without a database.
   let m: Awaited<ReturnType<typeof load>>;
+  /** The price the client's tracking page shows, as the Accept form sends it. */
+  const shownQuote = async (orderId: string) => {
+    const q = await m.db().order.findUniqueOrThrow({ where: { id: orderId }, select: { subtotalRwf: true, priceSentAt: true } });
+    return { priceRwf: q.subtotalRwf ?? 0, sentAtMs: q.priceSentAt?.getTime() ?? 0 };
+  };
   async function load() {
     process.env.DATABASE_URL = url;
     process.env.AUTH_SECRET ??= "test-secret-test-secret-test-secret-123";
@@ -62,7 +67,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       TRUNCATE "Payment", "StockReservation", "CustomDesignPhoto", "OrderItemMeasurement",
         "OrderPersonalData", "OrderItem", "Order", "RequestedMeasurementMonth",
         "RequestedMeasurementGroup", "MeasurementSet", "OutfitPhoto", "Outfit",
-        "MeasurementTemplate", "RateLimitBucket", "Settings", "StaffUser", "DeliveryZone" CASCADE`);
+        "MeasurementTemplate", "RateLimitBucket", "Settings", "AdminUser", "Employee", "DeliveryZone" CASCADE`);
     await db.settings.create({ data: { id: 1 } });
     const t = await db.measurementTemplate.create({
       data: { name: "Dress", fields: [{ key: "bust", label: "Bust" }, { key: "waist", label: "Waist" }] },
@@ -356,7 +361,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       };
     }
     let zoneId: string;
-    let staff: { id: string; role: "SALES" };
+    let staff: { id: string };
     const contact = () => ({
       name: "Test Client", phone: "0788 123 456", address: "KG 1 Ave, house 2", zoneId, consent: true as const,
     });
@@ -369,8 +374,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
         data: { ordersOpen: true, enabledPaymentMethods: ["CASH_ON_DELIVERY"], momoNumber: "0788000000", momoAccountName: "Huza Ltd", depositPercent: 50 },
       });
       zoneId = (await db.deliveryZone.create({ data: { name: "Kigali", feeRwf: 2000 } })).id;
-      const s = await db.staffUser.create({ data: { name: "S", email: "s@test.local", passwordHash: "x", role: "SALES" } });
-      staff = { id: s.id, role: "SALES" };
+      staff = await db.adminUser.create({ data: { name: "Admin", email: "admin@test.local", passwordHash: "x" } });
     });
 
     it("refuses orders while ordering is closed", async () => {
@@ -413,7 +417,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.deepEqual(view?.nextDue, { kind: "DEPOSIT", amountRwf: 21000 });
     });
 
-    it("MoMo: one pending payment, verified by staff, and a transaction ID works once", async () => {
+    it("MoMo: one pending payment, verified by the admin, and a transaction ID works once", async () => {
       const a = await o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } });
       const b = await o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } });
       const p = await o.submitMomoPayment(a.orderId, "ab 123456");
@@ -436,16 +440,317 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
         { ...contact(), type: "CUSTOM_DESIGN", description: "A long green kitenge dress", photoPaths: ["incoming/00000000-0000-4000-8000-000000000000"] },
         { processPhoto: async (_p, id) => `orders/${id}/x.webp` },
       );
-      await assert.rejects(o.acceptQuote(placed.orderId), o.QuoteError);
+      await assert.rejects(o.acceptQuote(placed.orderId, { priceRwf: 60000, sentAtMs: 1 }), o.QuoteError);
       await assert.rejects(o.submitMomoPayment(placed.orderId, "AB123456"), { code: "quote_not_accepted" });
       await o.sendQuote(placed.orderId, { subtotalRwf: 60000 }, staff);
       await assert.rejects(o.submitMomoPayment(placed.orderId, "AB123456"), { code: "quote_not_accepted" });
-      await o.acceptQuote(placed.orderId);
+      await o.acceptQuote(placed.orderId, await shownQuote(placed.orderId));
       await assert.rejects(o.sendQuote(placed.orderId, { subtotalRwf: 1 }, staff), o.QuoteError);
       const view = await o.getTrackingView(placed.orderId);
       assert.deepEqual(view?.nextDue, { kind: "DEPOSIT", amountRwf: 31000 });
       const photos = await m.db().customDesignPhoto.count({ where: { orderId: placed.orderId } });
       assert.equal(photos, 1);
+    });
+  });
+
+
+  describe("admin order management", () => {
+    let s: Awaited<ReturnType<typeof loadAdmin>>;
+    async function loadAdmin() {
+      process.env.STORAGE_DRIVER = "local-dev"; // photo files on local disk, no Supabase (refuses production)
+      return {
+        ...(await import("@/lib/orders/place")),
+        ...(await import("@/lib/orders/quote")),
+        ...(await import("@/lib/orders/payments")),
+        ...(await import("@/lib/orders/status")),
+        ...(await import("@/lib/orders/notes")),
+        ...(await import("@/lib/orders/refunds")),
+        ...(await import("@/lib/orders/admin-queries")),
+        ...(await import("@/lib/admin/employees")),
+      };
+    }
+    let zoneId: string;
+    let admin: { id: string };
+    let rider: { id: string };
+    const contact = () => ({ name: "Private Client", phone: "0788 555 444", address: "Secret Street 9", zoneId, consent: true as const });
+    const mtm = () => s.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 91, waist: 71 } });
+    const orderRow = (id: string) => m.db().order.findUniqueOrThrow({ where: { id } });
+
+    beforeEach(async () => {
+      s ??= await loadAdmin();
+      const db = m.db();
+      await db.settings.update({
+        where: { id: 1 },
+        data: { ordersOpen: true, enabledPaymentMethods: ["CASH_ON_DELIVERY"], momoNumber: "0788000000", momoAccountName: "Huza Ltd", depositPercent: 50 },
+      });
+      zoneId = (await db.deliveryZone.create({ data: { name: "Kigali", feeRwf: 2000 } })).id;
+      admin = await db.adminUser.create({ data: { name: "Admin", email: "admin@test.local", passwordHash: "x" } });
+      rider = await s.createEmployee({ name: "Jean Rider", jobTitle: "Delivery", phone: "0788 111 222" }, admin);
+    });
+
+    async function paidDeposit(orderId: string) {
+      const p = await s.submitMomoPayment(orderId, `D${Date.now()}${Math.floor(Math.random() * 1e6)}`);
+      await s.verifyPayment(p.id, admin);
+      return p;
+    }
+
+    it("two people verifying at the same moment (shared admin login) count the payment once", async () => {
+      const a = await mtm();
+      const p = await s.submitMomoPayment(a.orderId, "BB112233");
+      const results = await Promise.allSettled([s.verifyPayment(p.id, admin), s.verifyPayment(p.id, admin)]);
+      assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+      assert.equal((await orderRow(a.orderId)).amountPaidRwf, 21000);
+    });
+
+    it("a payment on a cancelled order can't be verified; rejecting lets the client try again", async () => {
+      const a = await mtm();
+      const p = await s.submitMomoPayment(a.orderId, "CC112233");
+      await s.rejectPayment(p.id, "not_found", admin);
+      const p2 = await s.submitMomoPayment(a.orderId, "CC445566");
+      await s.cancelByAdmin(a.orderId, admin);
+      await assert.rejects(s.verifyPayment(p2.id, admin), { code: "order_cancelled" });
+      assert.equal((await orderRow(a.orderId)).amountPaidRwf, 0);
+    });
+
+    it("cash: the amount is what is due, and the total can never be exceeded", async () => {
+      await makeSet("M", 1);
+      const r = await s.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "CASH_ON_DELIVERY" });
+      const cash = await s.recordCashPayment(r.orderId, admin);
+      assert.equal(cash.amountRwf, 42000);
+      await assert.rejects(s.recordCashPayment(r.orderId, admin), { code: "not_payable" });
+      await assert.rejects(m.db().order.update({ where: { id: r.orderId }, data: { amountPaidRwf: 50000 } }), /Order_amountPaid_not_above_total/);
+    });
+
+    it("status rules: deposit before sewing, an employee to deliver, paid before delivered", async () => {
+      const a = await mtm();
+      await assert.rejects(s.changeStatus(a.orderId, "BEING_SEWN", admin), /deposit/);
+      await paidDeposit(a.orderId);
+      await s.changeStatus(a.orderId, "BEING_SEWN", admin);
+      await s.changeStatus(a.orderId, "READY", admin);
+      await assert.rejects(s.changeStatus(a.orderId, "ON_THE_WAY", admin), /delivers/);
+      await assert.rejects(s.assignDelivery(a.orderId, admin.id, admin), /active employee/, "the admin login is not an employee");
+      await s.assignDelivery(a.orderId, rider.id, admin);
+      await s.changeStatus(a.orderId, "ON_THE_WAY", admin);
+      await assert.rejects(s.changeStatus(a.orderId, "DELIVERED", admin), /not fully paid/);
+      await s.recordCashPayment(a.orderId, admin);
+      await s.changeStatus(a.orderId, "DELIVERED", admin);
+      const detail = await s.getOrder(a.orderId);
+      assert.equal(detail?.assignedTo?.name, "Jean Rider");
+    });
+
+    it("employees: records only; switched-off ones can't take new deliveries; history kept", async () => {
+      await assert.rejects(s.createEmployee({ name: "", jobTitle: "Tailor" }, admin), s.EmployeeError);
+      await assert.rejects(s.createEmployee({ name: "X", jobTitle: "Tailor", phone: "12" }, admin), /valid phone/);
+      const a = await mtm();
+      await paidDeposit(a.orderId);
+      await s.changeStatus(a.orderId, "BEING_SEWN", admin);
+      await s.changeStatus(a.orderId, "READY", admin);
+      await s.setEmployeeActive(rider.id, false, admin);
+      await assert.rejects(s.setEmployeeActive(rider.id, false, admin), /already/);
+      await assert.rejects(s.assignDelivery(a.orderId, rider.id, admin), /active employee/);
+      assert.equal((await s.listDeliveryPeople()).length, 0);
+      await s.setEmployeeActive(rider.id, true, admin);
+      await s.assignDelivery(a.orderId, rider.id, admin);
+      const list = await s.listEmployees();
+      assert.equal(list[0]?.phone, "+250788111222");
+      assert.equal(list[0]?._count.deliveries, 1);
+      assert.equal(await m.db().auditEvent.count({ where: { action: "STAFF_CHANGED", targetId: rider.id } }), 3);
+    });
+
+    it("the admin sees every order with all details; lists carry no personal data", async () => {
+      const a = await mtm();
+      await paidDeposit(a.orderId);
+      const detail = await s.getOrder(a.orderId);
+      assert.equal(detail?.client?.address, "Secret Street 9");
+      assert.deepEqual(detail?.items[0]?.measurements, { bust: 91, waist: 71 });
+      assert.equal(detail?.payments.length, 1);
+      assert.equal(await s.getOrder("not-a-real-id"), null);
+      const lists = JSON.stringify(await s.listOrders());
+      assert.ok(!lists.includes("Private Client") && !lists.includes("Secret Street"), "lists carry no personal data");
+    });
+
+    it("custom design: photos only through the admin route; the client can decline the price", async () => {
+      const c = await s.placeOrder(
+        { ...contact(), type: "CUSTOM_DESIGN", description: "A long green kitenge dress", photoPaths: ["incoming/00000000-0000-4000-8000-000000000001"] },
+        { processPhoto: async (_p, id) => `orders/${id}/x.webp` },
+      );
+      const detail = await s.getOrder(c.orderId);
+      assert.equal(detail?.photos.length, 1);
+      assert.match(detail?.photos[0]?.url ?? "", /^\/admin\/design-photos\/[a-z0-9]+$/, "no shareable signed link");
+      await s.sendQuote(c.orderId, { subtotalRwf: 60000, note: "Lined" }, admin);
+      await s.declineQuote(c.orderId);
+      const order = await orderRow(c.orderId);
+      assert.equal(order.status, "CANCELLED");
+      assert.equal(order.cancelReason, "QUOTE_DECLINED");
+      assert.equal(order.refundDueRwf, 0, "nothing was paid, nothing to refund");
+      await assert.rejects(s.declineQuote(c.orderId), s.QuoteError);
+      await assert.rejects(s.acceptQuote(c.orderId, { priceRwf: 60000, sentAtMs: 1 }), s.QuoteError);
+      const actions = (await m.db().auditEvent.findMany({ where: { orderId: c.orderId }, orderBy: { createdAt: "asc" } })).map((e) => e.action);
+      assert.deepEqual(actions, ["ORDER_PLACED", "QUOTE_SENT", "QUOTE_DECLINED", "ORDER_CANCELLED"]);
+    });
+
+    it("notes: the audit log records that a note was added, not its text", async () => {
+      const a = await mtm();
+      await assert.rejects(s.addNote(a.orderId, "   ", admin), s.NoteError);
+      await assert.rejects(s.addNote("not-a-real-id", "Hello", admin), s.NoteError);
+      await s.addNote(a.orderId, "Client prefers mornings", admin);
+      const ev = await m.db().auditEvent.findFirstOrThrow({ where: { orderId: a.orderId, action: "NOTE_ADDED" } });
+      assert.ok(!JSON.stringify(ev).includes("mornings"));
+      assert.equal((await s.getOrder(a.orderId))?.notes[0]?.text, "Client prefers mornings");
+    });
+
+    it("the audit log can't be edited or deleted, and money actions write exactly one row", async () => {
+      const a = await mtm();
+      const p = await s.submitMomoPayment(a.orderId, "EE112233");
+      await s.verifyPayment(p.id, admin);
+      const verified = await m.db().auditEvent.findMany({ where: { paymentId: p.id, action: "PAYMENT_VERIFIED" } });
+      assert.equal(verified.length, 1);
+      assert.equal(verified[0]?.staffId, admin.id);
+      await assert.rejects(m.db().auditEvent.update({ where: { id: verified[0]!.id }, data: { detail: "changed" } }), /cannot be changed or deleted/);
+      await assert.rejects(m.db().auditEvent.delete({ where: { id: verified[0]!.id } }), /cannot be changed or deleted/);
+      const details = (await m.db().auditEvent.findMany({ where: { orderId: a.orderId } })).map((e) => e.detail ?? "").join(" ");
+      assert.ok(!/Private Client|0788|Secret Street|91/.test(details), "no personal data in the audit log");
+    });
+
+    it("quotes: the client accepts only the exact price they saw, and two presses at once accept it once", async () => {
+      const c = await s.placeOrder(
+        { ...contact(), type: "CUSTOM_DESIGN", description: "A long green kitenge dress", photoPaths: ["incoming/00000000-0000-4000-8000-000000000003"] },
+        { processPhoto: async (_p, id) => `orders/${id}/x.webp` },
+      );
+      const t0 = Date.now();
+      await s.sendQuote(c.orderId, { subtotalRwf: 60000 }, admin, new Date(t0));
+      const seen = await shownQuote(c.orderId);
+      assert.deepEqual(seen, { priceRwf: 60000, sentAtMs: t0 });
+
+      // Huza changes the price while the client's page is still open.
+      await s.sendQuote(c.orderId, { subtotalRwf: 75000 }, admin, new Date(t0 + 1000));
+      await assert.rejects(s.acceptQuote(c.orderId, seen), { code: "changed" }, "stale quote refused");
+      await assert.rejects(s.acceptQuote(c.orderId, { priceRwf: 60000, sentAtMs: t0 + 1000 }), { code: "changed" }, "old price refused");
+      // Same price, new note: still a different quote.
+      await s.sendQuote(c.orderId, { subtotalRwf: 75000, note: "Lined, with pockets" }, admin, new Date(t0 + 2000));
+      await assert.rejects(s.acceptQuote(c.orderId, { priceRwf: 75000, sentAtMs: t0 + 1000 }), { code: "changed" }, "older version refused");
+      assert.equal((await orderRow(c.orderId)).quoteAcceptedAt, null, "nothing accepted yet");
+
+      // The current quote, pressed three times at once: accepted once.
+      const now = await shownQuote(c.orderId);
+      const results = await Promise.allSettled([s.acceptQuote(c.orderId, now), s.acceptQuote(c.orderId, now), s.acceptQuote(c.orderId, now)]);
+      assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+      for (const r of results) if (r.status === "rejected") assert.ok(r.reason instanceof s.QuoteError);
+      const accepted = await m.db().auditEvent.findMany({ where: { orderId: c.orderId, action: "QUOTE_ACCEPTED" } });
+      assert.equal(accepted.length, 1);
+      assert.equal(accepted[0]?.amountRwf, 75000);
+      await assert.rejects(s.acceptQuote(c.orderId, now), /already accepted/);
+      await assert.rejects(s.sendQuote(c.orderId, { subtotalRwf: 1 }, admin), s.QuoteError, "price fixed once accepted");
+    });
+
+    it("a MoMo payment on a cancelled order stays visible until resolved, is never counted, and becomes a refund to make", async () => {
+      const a = await mtm();
+      const p = await s.submitMomoPayment(a.orderId, "DD112233");
+      await s.cancelByAdmin(a.orderId, admin);
+      // Cancelled long ago: still listed.
+      await m.db().order.update({ where: { id: a.orderId }, data: { cancelledAt: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000) } });
+      const card = (await s.listOrders()).find((x) => x.id === a.orderId);
+      assert.ok(card && card.stage === "cancelled" && card.paymentToCheck);
+      assert.ok(s.inStage(card, "check_payment") && s.needsWork(card));
+      assert.equal((await s.getOrder(a.orderId))?.pendingPaymentId, p.id);
+
+      // Never counted toward a cancelled order.
+      await assert.rejects(s.verifyPayment(p.id, admin), { code: "order_cancelled" });
+      assert.equal((await m.db().payment.findUniqueOrThrow({ where: { id: p.id } })).status, "PENDING");
+
+      // Two clicks at the same moment: recorded once.
+      const results = await Promise.allSettled([s.markReceivedAfterCancel(p.id, admin), s.markReceivedAfterCancel(p.id, admin)]);
+      assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+      const pay = await m.db().payment.findUniqueOrThrow({ where: { id: p.id } });
+      assert.equal(pay.status, "CANCELLED", "kept, marked as arrived after the cancellation");
+      assert.equal(pay.paidAt, null);
+      const order = await orderRow(a.orderId);
+      assert.equal(order.status, "CANCELLED");
+      assert.equal(order.amountPaidRwf, 0, "not counted toward the order");
+      assert.equal(order.refundDueRwf, 21000, "to be given back");
+      const trail = await m.db().auditEvent.findMany({ where: { paymentId: p.id }, orderBy: { createdAt: "asc" } });
+      assert.deepEqual(trail.map((e) => e.action), ["PAYMENT_SUBMITTED", "PAYMENT_RECEIVED_AFTER_CANCEL"]);
+      assert.equal(await m.db().auditEvent.count({ where: { orderId: a.orderId, action: "PAYMENT_REJECTED" } }), 0, "not recorded as a rejection");
+      assert.equal(trail[1]?.detail, s.RECEIVED_AFTER_CANCEL_DETAIL);
+      const after = (await s.listOrders()).find((x) => x.id === a.orderId);
+      assert.ok(after && !after.paymentToCheck && s.inStage(after, "refund_due"), "now waiting for the refund");
+
+      // Only for cancelled orders: an open order's payment goes through the normal check.
+      const b = await mtm();
+      const pb = await s.submitMomoPayment(b.orderId, "DD445566");
+      await assert.rejects(s.markReceivedAfterCancel(pb.id, admin), { code: "already_processed" });
+    });
+
+    it("refunds: cancelling a paid order owes the money back; refunds are recorded, never more than owed", async () => {
+      const a = await mtm();
+      await paidDeposit(a.orderId); // 21000 paid
+      await assert.rejects(s.recordRefund(a.orderId, { amountRwf: 1000, method: "MTN_MOMO" }, admin), /cancelled orders only/);
+      await s.cancelByAdmin(a.orderId, admin);
+      assert.equal((await orderRow(a.orderId)).refundDueRwf, 21000);
+
+      await assert.rejects(s.recordRefund(a.orderId, { amountRwf: 21001, method: "MTN_MOMO" }, admin), /At most 21,000/);
+      await assert.rejects(s.recordRefund(a.orderId, { amountRwf: 1000, method: "CARD" }, admin), s.RefundError);
+      await assert.rejects(s.recordRefund(a.orderId, { amountRwf: 0, method: "MTN_MOMO" }, admin), s.RefundError);
+
+      // Partial refund, then the rest pressed twice at once: the second can't exceed what is owed.
+      await s.recordRefund(a.orderId, { amountRwf: 10000, method: "MTN_MOMO", reference: "ab 12345" }, admin);
+      const results = await Promise.allSettled([
+        s.recordRefund(a.orderId, { amountRwf: 11000, method: "CASH_ON_DELIVERY" }, admin),
+        s.recordRefund(a.orderId, { amountRwf: 11000, method: "CASH_ON_DELIVERY" }, admin),
+      ]);
+      assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+      const order = await orderRow(a.orderId);
+      assert.equal(order.refundDueRwf, 0);
+      assert.equal(order.amountPaidRwf, 21000, "money received stays recorded; refunds are separate rows");
+      const refunds = await m.db().payment.findMany({ where: { orderId: a.orderId, kind: "REFUND" }, orderBy: { createdAt: "asc" } });
+      assert.deepEqual(refunds.map((r) => [r.amountRwf, r.status, r.recordedById]), [[10000, "SUCCEEDED", admin.id], [11000, "SUCCEEDED", admin.id]]);
+      const trail = await m.db().auditEvent.findMany({ where: { orderId: a.orderId, action: "REFUND_RECORDED" }, orderBy: { createdAt: "asc" } });
+      assert.equal(trail.length, 2);
+      assert.equal(trail[0]?.detail, "Refund sent by MTN MoMo, reference AB 12345");
+      const detail = await s.getOrder(a.orderId);
+      assert.equal(detail?.money.refundedRwf, 21000);
+      assert.equal(detail?.money.refundDueRwf, 0);
+      assert.equal((await s.listOrders()).find((x) => x.id === a.orderId)?.refundDueRwf, 0);
+      await assert.rejects(s.recordRefund(a.orderId, { amountRwf: 1, method: "MTN_MOMO" }, admin), /Nothing is left/);
+    });
+
+    it("refunds: the admin can settle without refunding, and the client's details are kept until then", async () => {
+      const a = await mtm();
+      await paidDeposit(a.orderId);
+      await s.cancelByAdmin(a.orderId, admin);
+      // Cancelled long ago, but money is still owed: the phone number is kept.
+      await m.db().order.update({ where: { id: a.orderId }, data: { cancelledAt: new Date(Date.now() - 60 * DAY) } });
+      await m.purgePersonalData();
+      assert.equal((await orderRow(a.orderId)).personalDataDeletedAt, null, "kept while a refund is owed");
+      assert.ok(await m.db().orderPersonalData.findUnique({ where: { orderId: a.orderId } }));
+
+      await assert.rejects(s.closeRefund(a.orderId, "made-up", admin), s.RefundError);
+      await s.closeRefund(a.orderId, "kept_agreed", admin);
+      await assert.rejects(s.closeRefund(a.orderId, "kept_agreed", admin), /no refund waiting/);
+      const ev = await m.db().auditEvent.findFirstOrThrow({ where: { orderId: a.orderId, action: "REFUND_CLOSED" } });
+      assert.equal(ev.amountRwf, 21000);
+      assert.equal((await orderRow(a.orderId)).refundDueRwf, 0);
+
+      await m.purgePersonalData();
+      assert.ok((await orderRow(a.orderId)).personalDataDeletedAt, "deleted once settled");
+      assert.equal(await m.db().orderPersonalData.findUnique({ where: { orderId: a.orderId } }), null);
+    });
+
+    it("personal-data deletion also clears the price note and internal notes", async () => {
+      const c = await s.placeOrder(
+        { ...contact(), type: "CUSTOM_DESIGN", description: "A long green kitenge dress", photoPaths: ["incoming/00000000-0000-4000-8000-000000000002"] },
+        { processPhoto: async (_p, id) => `orders/${id}/y.webp` },
+      );
+      await s.sendQuote(c.orderId, { subtotalRwf: 60000, note: "For Private Client's wedding" }, admin);
+      await s.addNote(c.orderId, "Call after 5pm", admin);
+      await s.cancelByAdmin(c.orderId, admin);
+      await m.db().order.update({ where: { id: c.orderId }, data: { cancelledAt: new Date(Date.now() - 40 * DAY) } });
+      const r = await m.purgePersonalData();
+      assert.equal(r.ordersFailed, 0);
+      const order = await orderRow(c.orderId);
+      assert.equal(order.quoteNote, null);
+      assert.ok(order.personalDataDeletedAt);
+      assert.equal(await m.db().staffNote.count({ where: { orderId: c.orderId } }), 0);
     });
   });
 

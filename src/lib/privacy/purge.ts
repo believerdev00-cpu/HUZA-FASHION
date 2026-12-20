@@ -7,10 +7,12 @@ import { OrderStatus } from "@/generated/prisma/enums";
 // PERSONAL DATA DELETION
 //
 // After delivery or cancellation, plus Settings.personalDataRetentionDays,
-// this job deletes the client's personal details:
+// (and, for a cancelled order, once no refund is owed) this job deletes the client's personal details:
 //   - OrderPersonalData     name, phone, email, address, notes
 //   - OrderItemMeasurement  the client's own measurements
 //   - CustomDesignPhoto     the rows AND the files in the private bucket
+//   - StaffNote             internal order notes (may mention the client)
+//   - Order.quoteNote       Huza's note sent with a custom-design price
 //
 // It KEEPS the order record (Order, OrderItem, Payment, StockReservation):
 // outfit, measurement set, order type, prices, amounts paid, payment method,
@@ -38,7 +40,9 @@ export async function purgePersonalData(now = new Date()): Promise<PurgeResult> 
       personalDataDeletedAt: null,
       OR: [
         { status: OrderStatus.DELIVERED, deliveredAt: { lt: cutoff } },
-        { status: OrderStatus.CANCELLED, cancelledAt: { lt: cutoff } },
+        // Not while money is still owed to the client: Huza needs their phone
+        // to refund them (src/lib/orders/refunds.ts). Deleted once it is settled.
+        { status: OrderStatus.CANCELLED, cancelledAt: { lt: cutoff }, refundDueRwf: 0 },
       ],
     },
     select: { id: true, designPhotos: { select: { storagePath: true } } },
@@ -60,8 +64,9 @@ export async function purgePersonalData(now = new Date()): Promise<PurgeResult> 
         db().orderPersonalData.deleteMany({ where: { orderId: order.id } }),
         db().orderItemMeasurement.deleteMany({ where: { item: { orderId: order.id } } }),
         db().customDesignPhoto.deleteMany({ where: { orderId: order.id } }),
+        db().staffNote.deleteMany({ where: { orderId: order.id } }),
         // ↑ Add new personal-data tables here (see RULE above).
-        db().order.update({ where: { id: order.id }, data: { personalDataDeletedAt: now } }),
+        db().order.update({ where: { id: order.id }, data: { personalDataDeletedAt: now, quoteNote: null } }),
       ]);
       ordersPurged++;
     } catch (error) {

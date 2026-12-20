@@ -1,18 +1,17 @@
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { can } from "@/lib/auth/permissions";
 import { cancelOrder } from "@/lib/orders/stock";
 import { isDepositPaid, isFullyPaid, type OrderMoney } from "@/lib/orders/money";
-import { AuditAction, CancelReason, OrderStatus, OrderType, StaffRole } from "@/generated/prisma/enums";
+import { AuditAction, CancelReason, OrderStatus, OrderType } from "@/generated/prisma/enums";
 
-// Order status changes by staff. Every change is a conditional UPDATE on the
-// current status (so two staff clicking at once can't both win) and writes an
+// Order status changes by the admin. Every change is a conditional UPDATE on the
+// current status (so two people clicking at once on the shared admin login can't both win) and writes an
 // AuditEvent in the same transaction.
 //
 //   READY_MADE       RECEIVED ──(confirmed)──────────────────────▶ READY
 //   MADE_TO_MEASURE  RECEIVED ──(deposit paid)──▶ BEING_SEWN ──▶ READY
 //   CUSTOM_DESIGN    RECEIVED ─quote─▶ PRICE_SENT ─(accepted + deposit)─▶ BEING_SEWN ──▶ READY
-//   all              READY ──(delivery staff assigned)──▶ ON_THE_WAY ──(fully paid)──▶ DELIVERED
+//   all              READY ──(delivery employee chosen)──▶ ON_THE_WAY ──(fully paid)──▶ DELIVERED
 //   all              any except DELIVERED ──▶ CANCELLED (cancelOrder: all stock back)
 
 export type StatusOrder = OrderMoney & {
@@ -22,7 +21,8 @@ export type StatusOrder = OrderMoney & {
   assignedToId: string | null;
 };
 
-export type StaffActor = { id: string; role: StaffRole };
+/** Who makes the change: the admin account (written in the history). */
+export type Actor = { id: string };
 
 export class StatusError extends Error {
   constructor(message: string) {
@@ -31,11 +31,9 @@ export class StatusError extends Error {
   }
 }
 
-/** Pure: why `staff` may NOT move `order` to `to`, or null when allowed. */
-export function transitionProblem(order: StatusOrder, to: OrderStatus, staff: StaffActor): string | null {
+/** Pure: why `order` may NOT move to `to`, or null when allowed. */
+export function transitionProblem(order: StatusOrder, to: OrderStatus): string | null {
   const from = order.status;
-  const isDelivery = staff.role === StaffRole.DELIVERY;
-  const assignedToMe = order.assignedToId === staff.id;
 
   switch (to) {
     case OrderStatus.BEING_SEWN: {
@@ -44,28 +42,26 @@ export function transitionProblem(order: StatusOrder, to: OrderStatus, staff: St
       if (from !== okFrom) return `Only possible from ${label(okFrom)}.`;
       if (order.type === OrderType.CUSTOM_DESIGN && !order.quoteAcceptedAt) return "The client has not accepted the price yet.";
       if (!isDepositPaid(order)) return "The deposit has not been paid (or verified) yet.";
-      return can(staff.role, "changeOrderStatus") ? null : "Your role cannot start sewing orders.";
+      return null;
     }
     case OrderStatus.READY: {
       if (order.type === OrderType.READY_MADE) {
         if (from !== OrderStatus.RECEIVED) return "Only possible from Received.";
         if (!order.confirmedAt) return "Confirm the order (cash on delivery) or verify its payment first.";
-        return can(staff.role, "changeOrderStatus") ? null : "Your role cannot do this.";
+        return null;
       }
       if (from !== OrderStatus.BEING_SEWN) return "Only possible from Being sewn.";
-      return can(staff.role, "markReady") ? null : "Your role cannot mark orders ready.";
+      return null;
     }
     case OrderStatus.ON_THE_WAY: {
       if (from !== OrderStatus.READY) return "Only possible from Ready.";
-      if (!order.assignedToId) return "Assign a delivery person first.";
-      if (isDelivery) return assignedToMe ? null : "This delivery is not assigned to you.";
-      return can(staff.role, "changeOrderStatus") ? null : "Your role cannot do this.";
+      if (!order.assignedToId) return "Choose who delivers it first.";
+      return null;
     }
     case OrderStatus.DELIVERED: {
       if (from !== OrderStatus.ON_THE_WAY) return "Only possible from On the way.";
       if (!isFullyPaid(order)) return "The order is not fully paid. Record the cash payment first.";
-      if (isDelivery && !assignedToMe) return "This delivery is not assigned to you.";
-      return can(staff.role, "markDelivered") ? null : "Your role cannot mark orders delivered.";
+      return null;
     }
     default:
       return "Use the dedicated action for this status.";
@@ -97,11 +93,11 @@ const statusSelect = {
   assignedToId: true,
 } as const;
 
-export async function changeStatus(orderId: string, to: OrderStatus, staff: StaffActor, now = new Date()) {
+export async function changeStatus(orderId: string, to: OrderStatus, admin: Actor, now = new Date()) {
   return db().$transaction(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId }, select: statusSelect });
     if (!order) throw new StatusError("Order not found.");
-    const problem = transitionProblem(order, to, staff);
+    const problem = transitionProblem(order, to);
     if (problem) throw new StatusError(problem);
 
     const updated = await tx.order.updateMany({
@@ -109,32 +105,27 @@ export async function changeStatus(orderId: string, to: OrderStatus, staff: Staf
       data: { status: to, ...(to === OrderStatus.DELIVERED ? { deliveredAt: now } : {}) },
     });
     if (updated.count === 0) throw new StatusError("Someone else changed this order a moment ago. Reload and try again.");
-    await audit(tx, { action: AuditAction.STATUS_CHANGED, staffId: staff.id, orderId, fromStatus: order.status, toStatus: to });
+    await audit(tx, { action: AuditAction.STATUS_CHANGED, staffId: admin.id, orderId, fromStatus: order.status, toStatus: to });
   });
 }
 
-/** Assigns (or changes) the delivery person. Only staff with the DELIVERY role (or the director) can be assigned. */
-export async function assignDelivery(orderId: string, deliveryStaffId: string, staff: StaffActor) {
-  if (!can(staff.role, "changeOrderStatus")) throw new StatusError("Your role cannot assign deliveries.");
+/** Assigns (or changes) the employee who delivers the order. Any active employee can be chosen. */
+export async function assignDelivery(orderId: string, employeeId: string, admin: Actor) {
   return db().$transaction(async (tx) => {
-    const person = await tx.staffUser.findFirst({
-      where: { id: deliveryStaffId, active: true, role: { in: [StaffRole.DELIVERY, StaffRole.DIRECTOR] } },
-      select: { id: true, name: true },
-    });
-    if (!person) throw new StatusError("Choose an active delivery person.");
+    const person = await tx.employee.findFirst({ where: { id: employeeId, active: true }, select: { id: true, name: true } });
+    if (!person) throw new StatusError("Choose an active employee.");
     const updated = await tx.order.updateMany({
       where: { id: orderId, status: { in: [OrderStatus.READY, OrderStatus.ON_THE_WAY, OrderStatus.BEING_SEWN, OrderStatus.RECEIVED, OrderStatus.PRICE_SENT] } },
       data: { assignedToId: person.id },
     });
     if (updated.count === 0) throw new StatusError("This order can no longer be assigned.");
-    await audit(tx, { action: AuditAction.DELIVERY_ASSIGNED, staffId: staff.id, orderId, targetId: person.id, detail: `Assigned to ${person.name}` });
+    await audit(tx, { action: AuditAction.DELIVERY_ASSIGNED, staffId: admin.id, orderId, targetId: person.id, detail: `Assigned to ${person.name}` });
   });
 }
 
-/** Staff cancellation: all reserved stock goes back on sale (cancelOrder). */
-export async function cancelByStaff(orderId: string, staff: StaffActor) {
-  if (!can(staff.role, "cancelOrder")) throw new StatusError("Your role cannot cancel orders.");
-  const result = await cancelOrder(orderId, CancelReason.STAFF, { staffId: staff.id });
+/** Cancellation by the admin: all reserved stock goes back on sale (cancelOrder). */
+export async function cancelByAdmin(orderId: string, admin: Actor) {
+  const result = await cancelOrder(orderId, CancelReason.STAFF, { staffId: admin.id });
   if (!result.cancelled) throw new StatusError("This order is already delivered or cancelled.");
   return result;
 }

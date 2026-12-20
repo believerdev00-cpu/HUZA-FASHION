@@ -13,14 +13,13 @@ import {
   PaymentMethod,
   PaymentStatus,
   ReservationStatus,
-  StaffRole,
 } from "@/generated/prisma/enums";
 
 // Manual payments.
 //
 // MANUAL MoMo: the client sends the amount to Huza's MoMo number, then enters
 // the MoMo transaction ID on the tracking page. The payment stays PENDING
-// until a staff member finds that transaction in Huza's MoMo statement and
+// until the admin finds that transaction in Huza's MoMo statement and
 // VERIFIES it (or rejects it). Only verification adds to amountPaidRwf.
 //
 // No duplicates, enforced by the database:
@@ -40,8 +39,7 @@ export type PaymentErrorCode =
   | "reference_used"
   | "already_pending"
   | "already_processed"
-  | "order_cancelled"
-  | "forbidden";
+  | "order_cancelled";
 
 export class PaymentError extends Error {
   constructor(public readonly code: PaymentErrorCode, message: string) {
@@ -50,7 +48,8 @@ export class PaymentError extends Error {
   }
 }
 
-export type StaffRef = { id: string; role: StaffRole };
+/** The admin account doing it (written in the history and on the payment). */
+export type StaffRef = { id: string };
 
 export const REJECT_REASONS = {
   not_found: "Transaction not found in Huza's MoMo statement",
@@ -110,7 +109,7 @@ export async function submitMomoPayment(orderId: string, reference: string, now 
         orderId: order.id,
         paymentId: payment.id,
         amountRwf: payment.amountRwf,
-        detail: `${payment.kind} via MoMo, awaiting staff verification`,
+        detail: `${payment.kind} via MoMo, awaiting verification`,
       });
       return payment;
     });
@@ -119,7 +118,7 @@ export async function submitMomoPayment(orderId: string, reference: string, now 
   }
 }
 
-/** Staff: the transaction was found in Huza's MoMo statement. */
+/** Admin: the transaction was found in Huza's MoMo statement. */
 export async function verifyPayment(paymentId: string, staff: StaffRef, now = new Date()) {
   try {
     return await db().$transaction(async (tx) => {
@@ -133,7 +132,7 @@ export async function verifyPayment(paymentId: string, staff: StaffRef, now = ne
         select: { id: true, orderId: true, kind: true, amountRwf: true, order: { select: { status: true } } },
       });
       if (payment.order.status === OrderStatus.CANCELLED) {
-        throw new PaymentError("order_cancelled", "This order is cancelled. Reject the payment and arrange a refund with the client.");
+        throw new PaymentError("order_cancelled", "This order is cancelled. Reload the page: record the payment as arrived after the cancellation, or mark it as not received.");
       }
       await tx.order.update({ where: { id: payment.orderId }, data: { amountPaidRwf: { increment: payment.amountRwf } } });
       if (payment.kind === PaymentKind.FULL || payment.kind === PaymentKind.DEPOSIT) {
@@ -154,7 +153,7 @@ export async function verifyPayment(paymentId: string, staff: StaffRef, now = ne
   }
 }
 
-/** Staff: the transaction could not be matched. The client can submit again. */
+/** Admin: the transaction could not be matched. The client can submit again. */
 export async function rejectPayment(paymentId: string, reason: RejectReason, staff: StaffRef) {
   if (!(reason in REJECT_REASONS)) throw new PaymentError("not_found", "Choose a reason.");
   return db().$transaction(async (tx) => {
@@ -176,22 +175,53 @@ export async function rejectPayment(paymentId: string, reason: RejectReason, sta
   });
 }
 
+/** Audit detail for a MoMo payment that arrived after its order was cancelled. */
+export const RECEIVED_AFTER_CANCEL_DETAIL = "Money arrived after the order was cancelled: not counted, added to the refund to make";
+
 /**
- * Staff received cash (on delivery, or a deposit paid in person). The amount
- * is what is due next, computed here. Delivery staff can only record cash for
- * orders assigned to them.
+ * Admin, on a CANCELLED order: the client's MoMo payment is in Huza's
+ * statement. The payment is closed as CANCELLED, meaning "the money arrived,
+ * but the order is cancelled": it is NOT counted toward the order and the
+ * order stays cancelled. Its amount is added to Order.refundDueRwf, so the
+ * order shows under "Refund to make" until the refund is recorded
+ * (src/lib/orders/refunds.ts). The money itself is sent back outside the
+ * system. Only a person can do this, from the order page.
+ */
+export async function markReceivedAfterCancel(paymentId: string, staff: StaffRef) {
+  return db().$transaction(async (tx) => {
+    const updated = await tx.payment.updateMany({
+      where: { id: paymentId, status: PaymentStatus.PENDING, provider: MANUAL_PROVIDER, order: { status: OrderStatus.CANCELLED } },
+      data: { status: PaymentStatus.CANCELLED, recordedById: staff.id },
+    });
+    if (updated.count === 0) {
+      throw new PaymentError("already_processed", "This payment was already checked, or the order is not cancelled.");
+    }
+    const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { id: true, orderId: true, amountRwf: true } });
+    await tx.order.update({ where: { id: payment.orderId }, data: { refundDueRwf: { increment: payment.amountRwf } } });
+    await audit(tx, {
+      action: AuditAction.PAYMENT_RECEIVED_AFTER_CANCEL,
+      staffId: staff.id,
+      orderId: payment.orderId,
+      paymentId: payment.id,
+      amountRwf: payment.amountRwf,
+      detail: RECEIVED_AFTER_CANCEL_DETAIL,
+    });
+    return payment;
+  });
+}
+
+/**
+ * Admin: cash received (on delivery, or a deposit paid in person). The amount
+ * is what is due next, computed here.
  */
 export async function recordCashPayment(orderId: string, staff: StaffRef, now = new Date()) {
   try {
     return await db().$transaction(async (tx) => {
       const order = await tx.order.findUnique({
         where: { id: orderId },
-        select: { id: true, type: true, status: true, totalRwf: true, amountPaidRwf: true, depositPercent: true, assignedToId: true, quoteAcceptedAt: true },
+        select: { id: true, type: true, status: true, totalRwf: true, amountPaidRwf: true, depositPercent: true, quoteAcceptedAt: true },
       });
       if (!order) throw new PaymentError("not_found", "Order not found.");
-      if (staff.role === StaffRole.DELIVERY && order.assignedToId !== staff.id) {
-        throw new PaymentError("forbidden", "This delivery is not assigned to you.");
-      }
       if (order.status === OrderStatus.CANCELLED || order.status === OrderStatus.DELIVERED) {
         throw new PaymentError("not_payable", "This order can no longer take payments.");
       }
@@ -232,7 +262,7 @@ export async function recordCashPayment(orderId: string, staff: StaffRef, now = 
   }
 }
 
-/** Staff confirmed a cash-on-delivery ready-made order with the client: its stock hold stops expiring. */
+/** Admin confirmed a cash-on-delivery ready-made order with the client: its stock hold stops expiring. */
 export async function confirmCashOrder(orderId: string, staff: StaffRef, now = new Date()) {
   return db().$transaction(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId }, select: { type: true, paymentMethod: true, status: true } });

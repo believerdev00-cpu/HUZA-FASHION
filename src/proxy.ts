@@ -3,7 +3,7 @@ import { authConfig } from "@/lib/auth/config";
 
 // Optimistic gate for /admin: no session cookie → login page.
 // This is NOT the security boundary; every admin page and action also calls
-// requireStaff() on the server (src/lib/auth/staff.ts).
+// requireAdmin() on the server (src/lib/auth/admin.ts).
 const { auth } = NextAuth(authConfig);
 
 export const proxy = auth;

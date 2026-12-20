@@ -54,10 +54,3 @@ export async function downloadFile(bucket: string, path: string): Promise<Buffer
   if (error || !data) throw new Error(`Could not download ${path} from ${bucket}: ${error?.message}`);
   return Buffer.from(await data.arrayBuffer());
 }
-
-/** A link that works for a few minutes, for staff to view a private photo. */
-export async function signedViewUrl(bucket: string, path: string, expiresInSeconds = 300) {
-  const { data, error } = await storage().from(bucket).createSignedUrl(path, expiresInSeconds);
-  if (error || !data) throw new Error(`Could not sign ${path}: ${error?.message}`);
-  return data.signedUrl;
-}

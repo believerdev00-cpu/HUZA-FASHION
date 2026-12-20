@@ -116,6 +116,11 @@ export async function cancelOrder(
     });
     if (updated.count === 0) return { cancelled: false, released: [] };
 
+    // Money the client already paid now has to go back (or be settled by the
+    // admin): see src/lib/orders/refunds.ts. One statement, on the row this
+    // transaction just locked, so it can't miss a payment checked meanwhile.
+    await tx.$executeRaw`UPDATE "Order" SET "refundDueRwf" = "amountPaidRwf" WHERE "id" = ${orderId}`;
+
     const released = await tx.stockReservation.updateManyAndReturn({
       where: {
         orderId,

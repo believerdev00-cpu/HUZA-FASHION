@@ -9,14 +9,14 @@
 //                            so fake outfits can never go live.
 //
 // Both only ADD missing rows: existing rows are never changed or deleted
-// (upserts with an empty update). Note that rows staff deleted (an occasion,
+// (upserts with an empty update). Note that rows the admin deleted (an occasion,
 // a sample outfit or size) come back on the next run.
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { refuseNonLocalUrl, refuseNonLoopbackServer } from "@/lib/local-db-guard";
 import { measurementsSchema, parseTemplateFields, type TemplateFields } from "@/lib/collection/templates";
-import { Audience, OutfitStatus, StaffRole } from "@/generated/prisma/enums";
+import { Audience, OutfitStatus } from "@/generated/prisma/enums";
 
 const TEMPLATES: Record<string, TemplateFields> = {
   Dress: [
@@ -206,23 +206,21 @@ async function main() {
 
   if (sample) await seedSample(templateIds);
 
-  const email = process.env.SEED_DIRECTOR_EMAIL?.trim().toLowerCase();
-  const password = process.env.SEED_DIRECTOR_PASSWORD;
-  if (email && password) {
-    if (password.length < 12) throw new Error("SEED_DIRECTOR_PASSWORD must be at least 12 characters.");
-    await prisma.staffUser.upsert({
-      where: { email },
-      update: {},
-      create: {
-        email,
-        name: process.env.SEED_DIRECTOR_NAME?.trim() || "Director",
-        role: StaffRole.DIRECTOR,
-        passwordHash: await bcrypt.hash(password, 12),
-      },
+  // THE admin account: the only login. Created once; if an active admin
+  // already exists, nothing is created or changed (there is one admin).
+  const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  const existing = await prisma.adminUser.findFirst({ where: { active: true }, select: { email: true } });
+  if (existing) {
+    console.log(`Admin account already exists (${existing.email}): not changed.`);
+  } else if (email && password) {
+    if (password.length < 12) throw new Error("SEED_ADMIN_PASSWORD must be at least 12 characters.");
+    await prisma.adminUser.create({
+      data: { email, name: process.env.SEED_ADMIN_NAME?.trim() || "Admin", passwordHash: await bcrypt.hash(password, 12) },
     });
-    console.log(`Director account ready: ${email}`);
+    console.log(`Admin account ready: ${email}`);
   } else {
-    console.log("SEED_DIRECTOR_EMAIL / SEED_DIRECTOR_PASSWORD not set: no director account created.");
+    console.log("SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set: no admin account created.");
   }
 
   console.log(

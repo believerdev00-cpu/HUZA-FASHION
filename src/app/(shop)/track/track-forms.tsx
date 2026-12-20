@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
-import { acceptQuoteAction, forgetOrderAction, lookupAction, submitMomoAction, type FormState } from "../order/actions";
+import { useActionState, useState } from "react";
+import { acceptQuoteAction, declineQuoteAction, forgetOrderAction, lookupAction, submitMomoAction, type FormState } from "../order/actions";
 import { Field, FormError, inputClass, SubmitButton } from "../order/form-parts";
 
 export function LookupForm() {
@@ -20,12 +20,40 @@ export function LookupForm() {
   );
 }
 
-export function AcceptQuoteForm({ label }: { label: string }) {
+/** Sends the exact price shown, so a price Huza changed meanwhile is never accepted unseen. */
+export function AcceptQuoteForm({ label, priceRwf, sentAtMs }: { label: string; priceRwf: number; sentAtMs: number }) {
   const [state, action] = useActionState<FormState, FormData>(acceptQuoteAction, {});
   return (
     <form action={action} className="mt-4 grid gap-3">
+      <input type="hidden" name="price" value={priceRwf} />
+      <input type="hidden" name="sentAt" value={sentAtMs} />
       <FormError state={state} />
       <SubmitButton pendingText="Saving…">{label}</SubmitButton>
+    </form>
+  );
+}
+
+export function DeclineQuoteForm() {
+  const [state, action] = useActionState<FormState, FormData>(declineQuoteAction, {});
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <button type="button" onClick={() => setAsking(true)} className="mt-3 w-full rounded-md border border-border bg-surface px-5 py-3 font-medium">
+        No thanks
+      </button>
+    );
+  }
+  return (
+    <form action={action} className="mt-3 grid gap-2 rounded-md border border-border bg-surface p-3">
+      <p className="text-sm">Close this order? Huza will not sew this design. You can send a new design at any time.</p>
+      <input type="hidden" name="confirm" value="yes" />
+      <FormError state={state} />
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => setAsking(false)} className="rounded-md border border-border px-4 py-3 font-medium">
+          Keep it
+        </button>
+        <SubmitButton pendingText="Closing…">Yes, close it</SubmitButton>
+      </div>
     </form>
   );
 }

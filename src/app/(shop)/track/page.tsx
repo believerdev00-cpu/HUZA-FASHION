@@ -7,7 +7,7 @@ import { formatRwf } from "@/lib/format";
 import { getTrackingView, type TrackingView } from "@/lib/orders/track";
 import { readTrackToken, TRACK_COOKIE } from "@/lib/orders/track-cookie";
 import { STATUS_LABEL } from "@/lib/orders/status";
-import { AcceptQuoteForm, ForgetButton, LookupForm, MomoForm } from "./track-forms";
+import { AcceptQuoteForm, DeclineQuoteForm, ForgetButton, LookupForm, MomoForm } from "./track-forms";
 
 export const metadata: Metadata = { title: "Track my order", robots: { index: false } };
 
@@ -49,6 +49,7 @@ const CANCEL_TEXT = {
   by_huza: "Huza cancelled this order. If you paid anything, Huza will contact you about a refund.",
   not_confirmed: "This order was cancelled because it was not confirmed in time, so the size was released.",
   quote_expired: "This order was closed because the price was not accepted in time.",
+  declined: "You said no to the price, so this order is closed. You are welcome to send a new design at any time.",
   refused: "This order was refused at delivery.",
 } as const;
 
@@ -149,7 +150,12 @@ function NextStep({ view }: { view: TrackingView }) {
         <p className="mt-1 text-2xl font-semibold">{formatRwf(view.quote.priceRwf)}</p>
         <p className="text-muted">+ delivery {view.money.deliveryFeeRwf === 0 ? "(free)" : formatRwf(view.money.deliveryFeeRwf)}</p>
         {view.quote.note && <p className="mt-2 whitespace-pre-line">{view.quote.note}</p>}
-        <AcceptQuoteForm label={`Accept and continue to the ${view.money.depositPercent}% deposit`} />
+        <AcceptQuoteForm
+          label={`Accept and continue to the ${view.money.depositPercent}% deposit`}
+          priceRwf={view.quote.priceRwf}
+          sentAtMs={view.quote.sentAt?.getTime() ?? 0}
+        />
+        <DeclineQuoteForm />
         <p className="mt-2 text-xs text-muted">Questions about the price? Contact Huza: details at the bottom of the page.</p>
       </section>
     );

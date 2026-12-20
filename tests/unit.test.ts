@@ -6,9 +6,14 @@ import { generateTrackingCode, normalizeTrackingCode } from "@/lib/orders/tracki
 import { normalizePhone } from "@/lib/phone";
 import { detectImageKind, InvalidPhotoError, sanitizePhoto } from "@/lib/storage/custom-design-photos";
 import { measurementsSchema, templateFieldsSchema } from "@/lib/collection/templates";
-import { can } from "@/lib/auth/permissions";
 import { matchSets, sanitizeProfile } from "@/lib/collection/fit";
 import { refuseNonLocalUrl, refuseNonLoopbackServer } from "@/lib/local-db-guard";
+import { orderStage, type StageInput } from "@/lib/orders/stage";
+import { depositAmount, nextPaymentDue } from "@/lib/orders/money";
+import { parseShownQuote } from "@/lib/orders/quote";
+import { inStage, needsWork, type OrderCard } from "@/lib/orders/admin-queries";
+import { transitionProblem, type StatusOrder } from "@/lib/orders/status";
+import { STAGES } from "@/lib/orders/stage";
 
 describe("tracking codes", () => {
   it("have the HZ-XXXX-XXXX-XXXX format without look-alike characters", () => {
@@ -111,17 +116,6 @@ describe("measurement templates", () => {
   });
 });
 
-describe("staff permissions", () => {
-  it("follow the brief's roles", () => {
-    assert.ok(can("DIRECTOR", "manageSettings"));
-    assert.ok(!can("TAILOR", "viewClientContact"));
-    assert.ok(can("TAILOR", "viewClientMeasurements"));
-    assert.ok(!can("DELIVERY", "viewClientMeasurements"));
-    assert.ok(can("DELIVERY", "markDelivered"));
-    assert.ok(!can("SALES", "manageCollection"));
-  });
-});
-
 describe("find my fit", () => {
   const fields = [
     { key: "bust", label: "Bust" },
@@ -192,5 +186,160 @@ describe("database test guard", () => {
     assert.equal(refuseNonLoopbackServer("::1/128"), null);
     assert.notEqual(refuseNonLoopbackServer("10.0.12.7/32"), null);
     assert.notEqual(refuseNonLoopbackServer("54.12.3.4"), null);
+  });
+});
+
+describe("order stages (what staff see)", () => {
+  const base: StageInput = {
+    type: "MADE_TO_MEASURE", status: "RECEIVED", totalRwf: 42000, amountPaidRwf: 0, depositPercent: 50,
+    paymentMethod: null, confirmedAt: null, quoteAcceptedAt: null, hasPendingPayment: false,
+  };
+  it("ready-made: cash orders are new until confirmed; MoMo orders wait for payment", () => {
+    assert.equal(orderStage({ ...base, type: "READY_MADE", paymentMethod: "CASH_ON_DELIVERY" }), "new");
+    assert.equal(orderStage({ ...base, type: "READY_MADE", paymentMethod: "MTN_MOMO" }), "waiting_payment");
+    assert.equal(orderStage({ ...base, type: "READY_MADE", paymentMethod: "MTN_MOMO", hasPendingPayment: true }), "check_payment");
+    assert.equal(orderStage({ ...base, type: "READY_MADE", paymentMethod: "CASH_ON_DELIVERY", confirmedAt: new Date() }), "to_prepare");
+  });
+  it("made to measure: sewing only after the deposit", () => {
+    assert.equal(orderStage(base), "waiting_payment");
+    assert.equal(orderStage({ ...base, amountPaidRwf: 20999 }), "waiting_payment");
+    assert.equal(orderStage({ ...base, amountPaidRwf: 21000 }), "to_sew");
+    assert.equal(orderStage({ ...base, status: "BEING_SEWN", amountPaidRwf: 21000 }), "sewing");
+  });
+  it("custom design: price, client answer, deposit", () => {
+    const c: StageInput = { ...base, type: "CUSTOM_DESIGN", totalRwf: null };
+    assert.equal(orderStage(c), "needs_price");
+    assert.equal(orderStage({ ...c, status: "PRICE_SENT", totalRwf: 62000 }), "waiting_client");
+    assert.equal(orderStage({ ...c, status: "PRICE_SENT", totalRwf: 62000, quoteAcceptedAt: new Date() }), "waiting_payment");
+    assert.equal(orderStage({ ...c, status: "PRICE_SENT", totalRwf: 62000, quoteAcceptedAt: new Date(), amountPaidRwf: 31000 }), "to_sew");
+  });
+  it("later statuses map one to one", () => {
+    assert.equal(orderStage({ ...base, status: "READY" }), "ready");
+    assert.equal(orderStage({ ...base, status: "ON_THE_WAY" }), "on_the_way");
+    assert.equal(orderStage({ ...base, status: "DELIVERED" }), "done");
+    assert.equal(orderStage({ ...base, status: "CANCELLED", hasPendingPayment: true }), "cancelled");
+  });
+});
+
+describe("deposit and balance", () => {
+  it("deposit is rounded up to a whole franc, then the balance is the rest", () => {
+    assert.equal(depositAmount(42001, 50), 21001);
+    const o = { type: "CUSTOM_DESIGN" as const, totalRwf: 42001, depositPercent: 50 };
+    assert.deepEqual(nextPaymentDue({ ...o, amountPaidRwf: 0 }), { kind: "DEPOSIT", amountRwf: 21001 });
+    assert.deepEqual(nextPaymentDue({ ...o, amountPaidRwf: 21001 }), { kind: "BALANCE", amountRwf: 21000 });
+    assert.equal(nextPaymentDue({ ...o, amountPaidRwf: 42001 }), null);
+    assert.deepEqual(nextPaymentDue({ type: "READY_MADE", totalRwf: 30500, amountPaidRwf: 0, depositPercent: 50 }), { kind: "FULL", amountRwf: 30500 });
+  });
+});
+
+describe("order steps (one admin: only the order's state decides)", () => {
+  const order = (o: Partial<StatusOrder>): StatusOrder => ({
+    type: "MADE_TO_MEASURE",
+    status: "RECEIVED",
+    totalRwf: 40000,
+    amountPaidRwf: 0,
+    depositPercent: 50,
+    confirmedAt: null,
+    quoteAcceptedAt: null,
+    assignedToId: null,
+    ...o,
+  });
+  it("sewing starts only once the deposit is paid", () => {
+    assert.match(transitionProblem(order({}), "BEING_SEWN") ?? "", /deposit/);
+    assert.equal(transitionProblem(order({ amountPaidRwf: 20000 }), "BEING_SEWN"), null);
+  });
+  it("a custom design also needs the accepted price", () => {
+    const o = order({ type: "CUSTOM_DESIGN", status: "PRICE_SENT", amountPaidRwf: 20000 });
+    assert.match(transitionProblem(o, "BEING_SEWN") ?? "", /accepted/);
+    assert.equal(transitionProblem({ ...o, quoteAcceptedAt: new Date() }, "BEING_SEWN"), null);
+  });
+  it("out for delivery needs an employee; delivered needs full payment", () => {
+    assert.match(transitionProblem(order({ status: "READY" }), "ON_THE_WAY") ?? "", /delivers/);
+    assert.equal(transitionProblem(order({ status: "READY", assignedToId: "e1" }), "ON_THE_WAY"), null);
+    assert.match(transitionProblem(order({ status: "ON_THE_WAY", amountPaidRwf: 20000 }), "DELIVERED") ?? "", /not fully paid/);
+    assert.equal(transitionProblem(order({ status: "ON_THE_WAY", amountPaidRwf: 40000 }), "DELIVERED"), null);
+  });
+  it("steps can't be skipped", () => {
+    assert.ok(transitionProblem(order({ amountPaidRwf: 40000 }), "DELIVERED"));
+    assert.ok(transitionProblem(order({ type: "READY_MADE", totalRwf: 30000, depositPercent: 100 }), "BEING_SEWN"));
+  });
+});
+
+describe("accepting a quote: the exact price shown", () => {
+  it("reads the price and version the Accept form sends", () => {
+    assert.deepEqual(parseShownQuote("75000", "1797331188000"), { priceRwf: 75000, sentAtMs: 1797331188000 });
+  });
+  it("refuses a missing, empty, zero or made-up value", () => {
+    for (const [price, sentAt] of [
+      [null, "1797331188000"],
+      ["75000", null],
+      ["", "1797331188000"],
+      ["0", "1797331188000"],
+      ["75000", "0"],
+      ["75,000", "1797331188000"],
+      ["-5", "1797331188000"],
+      ["7.5", "1797331188000"],
+      ["1e5", "1797331188000"],
+      ["75000", "abc"],
+      ["9999999999", "1797331188000"],
+    ] as const) {
+      assert.equal(parseShownQuote(price, sentAt), null, `${price} / ${sentAt}`);
+    }
+  });
+});
+
+describe("cancelled orders with a payment to check", () => {
+  const card = (stage: OrderCard["stage"], paymentToCheck: boolean): OrderCard => ({
+    id: "x",
+    trackingCode: "HZ-X",
+    type: "MADE_TO_MEASURE",
+    stage,
+    title: "Dress",
+    size: null,
+    deliveryZone: null,
+    createdAt: new Date(0),
+    totalRwf: 1000,
+    paymentToCheck,
+    refundDueRwf: 0,
+  });
+  it("count as 'Payment to check' and stay on the open list", () => {
+    assert.ok(inStage(card("cancelled", true), "check_payment"));
+    assert.ok(needsWork(card("cancelled", true)));
+  });
+  it("drop off once the payment is resolved", () => {
+    assert.ok(!inStage(card("cancelled", false), "check_payment"));
+    assert.ok(!needsWork(card("cancelled", false)));
+    assert.ok(inStage(card("cancelled", false), "cancelled"));
+  });
+  it("never change how open orders are counted", () => {
+    assert.ok(inStage(card("check_payment", true), "check_payment"));
+    assert.ok(!inStage(card("to_sew", false), "check_payment"));
+    assert.ok(needsWork(card("to_sew", false)));
+  });
+});
+
+describe("cancelled orders with money to give back", () => {
+  const card = (stage: OrderCard["stage"], refundDueRwf: number): OrderCard => ({
+    id: "x",
+    trackingCode: "HZ-X",
+    type: "MADE_TO_MEASURE",
+    stage,
+    title: "Dress",
+    size: null,
+    deliveryZone: null,
+    createdAt: new Date(0),
+    totalRwf: 1000,
+    paymentToCheck: false,
+    refundDueRwf,
+  });
+  it("count as 'Refund to make' and stay on the open list until settled", () => {
+    assert.ok(inStage(card("cancelled", 500), "refund_due"));
+    assert.ok(needsWork(card("cancelled", 500)));
+    assert.ok(!inStage(card("cancelled", 0), "refund_due"));
+    assert.ok(!needsWork(card("cancelled", 0)));
+  });
+  it("is never a stage an order's status leads to", () => {
+    assert.ok(STAGES.includes("refund_due"));
+    assert.ok(!inStage(card("to_sew", 0), "refund_due"));
   });
 });

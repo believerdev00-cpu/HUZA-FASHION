@@ -20,28 +20,44 @@ datasource db {
   // URLs are set in prisma.config.ts (CLI) and src/lib/db.ts (app runtime).
 }
 
-// ════════ STAFF — the only people who log in ════════
+// ════════ ADMIN — the only account that logs in ════════
+// One role: admin, with full access. The seed creates THE admin account.
+// Rows left over from the earlier four-role design (director, tailor, sales,
+// delivery) were switched off (active = false) by the admin_only migration;
+// they stay only so the history still shows who did what.
 
-enum StaffRole {
-  DIRECTOR
-  TAILOR
-  SALES
-  DELIVERY
-}
-
-model StaffUser {
-  id           String    @id @default(cuid())
+model AdminUser {
+  id           String   @id @default(cuid())
   name         String
-  email        String    @unique
+  email        String   @unique
   passwordHash String
-  role         StaffRole
-  active       Boolean   @default(true)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  deliveries       Order[]      @relation("AssignedDelivery")
   paymentsRecorded Payment[]
   auditEvents      AuditEvent[]
+  notes            StaffNote[]
+}
+
+// ════════ PERSONNEL — records only, they never log in ════════
+
+/// An employee record kept by the admin (tailors, delivery people…). No
+/// password and no access to the system: it is used to assign deliveries
+/// and to record who did the work.
+model Employee {
+  id        String   @id @default(cuid())
+  name      String
+  jobTitle  String // free text: "Tailor", "Delivery", "Sales"…
+  phone     String?
+  notes     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deliveries Order[] @relation("AssignedDelivery")
+
+  @@index([active, name])
 }
 
 // ════════ COLLECTION ════════
@@ -187,6 +203,7 @@ enum CancelReason {
   REFUSED_AT_DOOR // cash-on-delivery refused at delivery
   QUOTE_EXPIRED // custom-design price not accepted in time
   HOLD_EXPIRED // unconfirmed ready-made order, stock hold ran out
+  QUOTE_DECLINED // custom design: the client said no to the price
 }
 
 enum PaymentMethod {
@@ -212,7 +229,7 @@ model Order {
   deliveryZone          DeliveryZone?  @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
   deliveryZoneName      String? // snapshot, survives zone edits
   assignedToId          String?
-  assignedTo            StaffUser?     @relation("AssignedDelivery", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedTo            Employee?      @relation("AssignedDelivery", fields: [assignedToId], references: [id], onDelete: SetNull)
   readyDate             DateTime?      @db.Date
   confirmedAt           DateTime? // COD confirmed by staff, or first successful online payment
   priceSentAt           DateTime?
@@ -229,12 +246,19 @@ model Order {
   personal     OrderPersonalData?
   designPhotos CustomDesignPhoto[]
   auditEvents  AuditEvent[]
+  staffNotes   StaffNote[]
 
   /// Custom design: Huza's note sent with the price. Cleared by the deletion
   /// job, because staff may mention details from the client's design.
   quoteNote       String?
   /// Custom design: the client accepted the price on the tracking page.
   quoteAcceptedAt DateTime?
+  /// Cancelled orders: money received from the client that has not been
+  /// refunded (or settled without refund) yet. Set when the order is
+  /// cancelled, raised when a payment arrives after the cancellation,
+  /// lowered by each refund. The client's details are kept while it is
+  /// above 0, so Huza can still reach them to refund. CHECK >= 0.
+  refundDueRwf    Int       @default(0)
 
   @@index([type, status])
   @@index([createdAt])
@@ -338,8 +362,8 @@ model Payment {
   providerRef  String?
   amountRwf    Int
   status       PaymentStatus @default(PENDING)
-  recordedById String? // staff who marked cash as paid
-  recordedBy   StaffUser?    @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  recordedById String? // the admin account that checked or recorded it
+  recordedBy   AdminUser?    @relation(fields: [recordedById], references: [id], onDelete: SetNull)
   createdAt    DateTime      @default(now())
   paidAt       DateTime?
   auditEvents  AuditEvent[]
@@ -402,15 +426,20 @@ enum AuditAction {
   DELIVERY_ASSIGNED
   QUOTE_SENT
   QUOTE_ACCEPTED
+  QUOTE_DECLINED
   PAYMENT_SUBMITTED
   PAYMENT_VERIFIED
   PAYMENT_REJECTED
+  PAYMENT_RECEIVED_AFTER_CANCEL // MoMo money found after the order was cancelled: not counted, refund by hand
   CASH_RECORDED
   STOCK_CHANGED
   SET_ACTIVE_CHANGED
   ZONE_CHANGED
   SETTINGS_CHANGED
   STAFF_CHANGED
+  NOTE_ADDED
+  REFUND_RECORDED
+  REFUND_CLOSED // the admin decided nothing more will be refunded on a cancelled order
 }
 
 model AuditEvent {
@@ -427,9 +456,10 @@ model AuditEvent {
   toStatus         OrderStatus?
   amountRwf        Int?
   detail           String?
-  /// null = the client (on the tracking page) or the system (cron jobs).
+  /// The admin account that did it; null = the client (on the tracking
+  /// page) or the system (cron jobs). The column keeps its old name.
   staffId          String?
-  staff            StaffUser?   @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  staff            AdminUser?   @relation(fields: [staffId], references: [id], onDelete: Restrict)
   createdAt        DateTime     @default(now())
 
   @@index([orderId, createdAt])
@@ -446,4 +476,19 @@ model RateLimitBucket {
 
   @@id([key, windowStart])
   @@index([windowStart])
+}
+
+/// Internal note on an order, written from the admin account, never shown to
+/// the client. Notes may mention client details, so the personal-data
+/// deletion job deletes them with the rest (src/lib/privacy/purge.ts).
+model StaffNote {
+  id        String    @id @default(cuid())
+  orderId   String
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  staffId   String // the admin account (column keeps its old name)
+  staff     AdminUser @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  text      String
+  createdAt DateTime  @default(now())
+
+  @@index([orderId, createdAt])
 }

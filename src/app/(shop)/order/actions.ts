@@ -2,12 +2,12 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { updateTag } from "next/cache";
+import { refresh, updateTag } from "next/cache";
 import { COLLECTION_TAG } from "@/lib/collection/catalog";
 import { clientIp, consumeRateLimit } from "@/lib/rate-limit";
 import { OrderError, placeOrder, type PlaceOrderInput } from "@/lib/orders/place";
 import { findOrderForTracking } from "@/lib/orders/track";
-import { acceptQuote, QuoteError } from "@/lib/orders/quote";
+import { acceptQuote, declineQuote, parseShownQuote, QuoteError } from "@/lib/orders/quote";
 import { PaymentError, submitMomoPayment } from "@/lib/orders/payments";
 import { createTrackToken, readTrackToken, TRACK_COOKIE, trackCookieOptions } from "@/lib/orders/track-cookie";
 import { PaymentMethod } from "@/generated/prisma/enums";
@@ -106,13 +106,38 @@ async function currentOrderId(): Promise<string | null> {
   return readTrackToken((await cookies()).get(TRACK_COOKIE)?.value);
 }
 
-export async function acceptQuoteAction(_prev: FormState, _fd: FormData): Promise<FormState> {
-  void _fd;
+export async function acceptQuoteAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const orderId = await currentOrderId();
   if (!orderId) return { error: "Your session ended. Please look up your order again." };
+  // The exact price the page showed; the server accepts only that price.
+  const shown = parseShownQuote(fd.get("price"), fd.get("sentAt"));
+  if (!shown) {
+    refresh();
+    return { error: "Please read the price below again before you accept." };
+  }
   if (await rateLimited("trackAction")) return { error: "Too many attempts. Please try again later." };
   try {
-    await acceptQuote(orderId);
+    await acceptQuote(orderId, shown);
+  } catch (error) {
+    if (error instanceof QuoteError) {
+      // Price changed: show the new price under the message.
+      if (error.code === "changed") refresh();
+      return { error: error.message };
+    }
+    throw error;
+  }
+  await rememberOrder(orderId);
+  redirect("/track");
+}
+
+export async function declineQuoteAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const orderId = await currentOrderId();
+  if (!orderId) return { error: "Your session ended. Please look up your order again." };
+  // The button asks "are you sure?" first; this field is only sent by the second button.
+  if (fd.get("confirm") !== "yes") return { error: "Please confirm." };
+  if (await rateLimited("trackAction")) return { error: "Too many attempts. Please try again later." };
+  try {
+    await declineQuote(orderId);
   } catch (error) {
     if (error instanceof QuoteError) return { error: error.message };
     throw error;
