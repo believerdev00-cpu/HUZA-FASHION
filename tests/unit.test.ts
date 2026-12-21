@@ -14,6 +14,7 @@ import { depositAmount, nextPaymentDue } from "@/lib/orders/money";
 import { parseShownQuote } from "@/lib/orders/quote";
 import { inStage, needsWork, type OrderCard } from "@/lib/orders/admin-queries";
 import { transitionProblem, type StatusOrder } from "@/lib/orders/status";
+import { createTwoFactorPass, decryptSecret, encryptSecret, isTwoFactorPass, matchingStep, toBase32, totpAt } from "@/lib/auth/two-factor";
 import { STAGES } from "@/lib/orders/stage";
 
 describe("tracking codes", () => {
@@ -433,5 +434,39 @@ describe("reports", () => {
     assert.equal(csvCell("a,b"), `"a,b"`);
     assert.equal(csvCell(null), "");
     assert.ok(toCsv(["A"], [[1]]).startsWith("\uFEFFA\r\n1"));
+  });
+});
+
+describe("two-step login", () => {
+  const secret = Buffer.from("12345678901234567890");
+  it("makes the codes of the TOTP standard (RFC 6238)", () => {
+    for (const [seconds, code] of [[59, "287082"], [1111111109, "081804"], [1234567890, "005924"], [2000000000, "279037"]] as const) {
+      assert.equal(totpAt(secret, Math.floor(seconds / 30)), code);
+    }
+    assert.equal(toBase32(secret), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+  });
+
+  it("allows one step of clock drift, no more", () => {
+    const now = 1111111109_000;
+    assert.ok(matchingStep(secret, totpAt(secret, Math.floor(now / 30000) - 1), now));
+    assert.equal(matchingStep(secret, totpAt(secret, Math.floor(now / 30000) - 3), now), null);
+    assert.equal(matchingStep(secret, "abc", now), null);
+  });
+
+  it("the pass works only for its own admin and login, until it expires, and can't be forged", () => {
+    process.env.AUTH_SECRET ??= "test-secret-test-secret-test-secret-123";
+    const pass = createTwoFactorPass("admin1", "login1");
+    assert.ok(isTwoFactorPass(pass, "admin1", "login1"));
+    assert.ok(!isTwoFactorPass(pass, "admin2", "login1"));
+    assert.ok(!isTwoFactorPass(pass, "admin1", "login2"));
+    assert.ok(!isTwoFactorPass(pass, "admin1", "login1", Date.now() + 13 * 3600_000));
+    assert.ok(!isTwoFactorPass(pass.replace(/^\d+/, "9999999999"), "admin1", "login1"));
+    assert.ok(!isTwoFactorPass(undefined, "admin1", "login1"));
+  });
+
+  it("the stored secret is encrypted and tied to its admin", () => {
+    const stored = encryptSecret(secret, "admin1");
+    assert.deepEqual(decryptSecret(stored, "admin1"), secret);
+    assert.throws(() => decryptSecret(stored, "admin2"));
   });
 });

@@ -34,6 +34,14 @@ model AdminUser {
   active         Boolean  @default(true)
   /// Raised when the password changes: every session made before is refused.
   sessionVersion Int      @default(0)
+  /// Two-step login. The secret is encrypted (src/lib/auth/two-factor.ts); it
+  /// is only in use once totpEnabledAt is set.
+  totpSecret         String?
+  totpEnabledAt      DateTime?
+  /// The last 30-second step accepted, so a code never works twice.
+  totpLastStep       Int      @default(0)
+  /// HMAC hashes; each code is removed when used.
+  recoveryCodeHashes String[] @default([])
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

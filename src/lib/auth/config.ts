@@ -21,6 +21,8 @@ export const authConfig = {
     jwt({ token, user }) {
       if (user) {
         token.sub = user.id;
+        // Names this one login, so a two-step pass belongs to it alone.
+        token.sid = crypto.randomUUID();
         // Copied at login; a password change raises the account's number,
         // so this session is then refused by requireAdmin().
         token.sv = (user as { sessionVersion?: number }).sessionVersion ?? 0;
@@ -30,6 +32,7 @@ export const authConfig = {
     session({ session, token }) {
       if (token.sub) session.user.id = token.sub;
       session.user.sessionVersion = typeof token.sv === "number" ? token.sv : 0;
+      session.user.sid = typeof token.sid === "string" ? token.sid : "";
       return session;
     },
   },
@@ -37,6 +40,6 @@ export const authConfig = {
 
 declare module "next-auth" {
   interface Session {
-    user: { id: string; name?: string | null; email?: string | null; sessionVersion?: number };
+    user: { id: string; name?: string | null; email?: string | null; sessionVersion?: number; sid?: string };
   }
 }

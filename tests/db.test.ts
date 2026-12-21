@@ -1014,6 +1014,47 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
     });
   });
 
+  describe("two-step login", () => {
+    it("setup, one use per code, recovery codes, rate limit and reset", async () => {
+      const tf = await import("@/lib/auth/two-factor");
+      const admin = await m.db().adminUser.create({ data: { name: "A", email: "2fa@example.com", passwordHash: "x" } });
+      const row = () => m.db().adminUser.findUniqueOrThrow({ where: { id: admin.id } });
+      const setup = await tf.pendingSetup(admin);
+      assert.ok(setup);
+      assert.equal((await tf.pendingSetup(admin))?.keyText, setup.keyText); // reloading keeps the same key
+      const stored = (await row()).totpSecret!;
+      assert.ok(!stored.includes(setup.keyText));
+      const secret = tf.decryptSecret(stored, admin.id);
+      const now = Date.now();
+      const code = tf.totpAt(secret, Math.floor(now / 30000));
+
+      // Two phones at the same moment: one wins.
+      const both = await Promise.all([tf.checkSecondStep(admin.id, code, now), tf.checkSecondStep(admin.id, code, now)]);
+      assert.equal(both.filter((r) => r.ok).length, 1);
+      const won = both.find((r) => r.ok);
+      const codes = won?.ok ? won.recoveryCodes! : [];
+      assert.equal(codes.length, 8);
+      assert.equal((await row()).recoveryCodeHashes.length, 8);
+      assert.ok(!(await row()).recoveryCodeHashes.includes(codes[0]!));
+      assert.equal(await tf.pendingSetup(admin), null); // the key is never shown again
+
+      assert.equal((await tf.checkSecondStep(admin.id, code, now)).ok, false); // same code again
+      const next = await tf.checkSecondStep(admin.id, tf.totpAt(secret, Math.floor(now / 30000) + 1), now);
+      assert.deepEqual(next, { ok: true, recoveryCodes: undefined });
+
+      assert.ok((await tf.checkSecondStep(admin.id, codes[0]!.toLowerCase(), now)).ok);
+      assert.equal((await tf.checkSecondStep(admin.id, codes[0]!, now)).ok, false);
+      assert.equal((await row()).recoveryCodeHashes.length, 7);
+
+      for (let i = 0; i < 10; i++) await tf.checkSecondStep(admin.id, "000000", now);
+      assert.deepEqual(await tf.checkSecondStep(admin.id, codes[1]!, now), { ok: false, reason: "rate_limited" });
+
+      await tf.resetTwoFactor(admin.id);
+      const after = await row();
+      assert.deepEqual([after.totpSecret, after.totpEnabledAt, after.recoveryCodeHashes.length, after.sessionVersion], [null, null, 0, 1]);
+    });
+  });
+
   describe("notifications", () => {
     let n: Awaited<ReturnType<typeof loadNotify>>;
     async function loadNotify() {

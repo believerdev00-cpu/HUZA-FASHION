@@ -10,7 +10,8 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     await signIn("credentials", {
       email: formData.get("email"),
       password: formData.get("password"),
-      redirectTo: "/admin",
+      // Always the second step next; it continues to /admin.
+      redirectTo: "/admin/two-factor",
     });
     return {};
   } catch (error) {

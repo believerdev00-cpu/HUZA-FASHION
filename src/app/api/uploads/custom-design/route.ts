@@ -1,4 +1,5 @@
 import { clientIp, consumeRateLimit } from "@/lib/rate-limit";
+import { getSettings } from "@/lib/settings";
 import { createUploadSlot, MAX_UPLOAD_BYTES } from "@/lib/storage/custom-design-photos";
 
 // Gives the Custom Order form a one-time signed URL to upload one photo
@@ -11,6 +12,11 @@ export async function POST(request: Request) {
       { error: "Too many uploads. Please try again later." },
       { status: 429, headers: { "Retry-After": String(Math.ceil((limit.resetAt.getTime() - Date.now()) / 1000)) } },
     );
+  }
+
+  // The form is hidden while orders are closed; this endpoint must refuse too.
+  if (!(await getSettings()).ordersOpen) {
+    return Response.json({ error: "Online ordering is not open yet." }, { status: 403 });
   }
 
   const slot = await createUploadSlot();

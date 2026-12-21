@@ -32,6 +32,7 @@ In the Supabase dashboard, also **turn off the Data API** (Project Settings → 
 | `npm run db:migrate` | Create a new migration after editing `prisma/schema.prisma` (development) |
 | `npm run db:deploy` | Apply migrations (production) |
 | `npm run db:seed` | Base data: settings, measurement templates, occasions, the admin account (only if none exists). Safe for production; only adds missing rows, never changes or deletes |
+| `npm run admin:reset-2fa` | Lost phone: the admin sets up two-step login again at the next login; every device is logged out |
 | `npm run db:seed:sample` | Base data + placeholder outfits and delivery zones. Refused unless the database is on this computer |
 
 ### Running the database tests locally
@@ -100,6 +101,7 @@ The rules behind this:
 - **Rate limits** are stored in Postgres (`RateLimitBucket`) and cover the tracking lookup, staff login (per IP and per email) and upload URLs. Only HMAC hashes are stored, never a raw IP or email. Old rows are deleted daily.
 - **Custom-design photos** are uploaded to a **private** bucket through one-time signed upload URLs. The bucket limits files to JPEG, PNG, WebP or HEIC, up to 10 MB. On submit, each photo's real type is checked from its bytes. It is then re-encoded to WebP at most 2000 px, which strips all EXIF, GPS, XMP and IPTC metadata, and the original is deleted. Abandoned uploads are deleted after one hour. Staff see photos only through signed links that expire after a few minutes.
 - **One login: the admin.** There are no staff roles. Every admin page, route and server action calls `requireAdmin()` (`src/lib/auth/admin.ts`) on the server; the proxy is only a first gate. Employees are records kept by the admin (Personnel), not logins.
+- **Two-step login is mandatory.** After the password, the admin types a code from an authenticator app (set up at the first login) or a one-time recovery code. `requireAdmin()` checks both steps, so nothing in `/admin` opens with the password alone. The app's secret is encrypted with a key made from `AUTH_SECRET`. Lost phone and no recovery codes, or `AUTH_SECRET` changed: run `npm run admin:reset-2fa` with `.env` pointing at that database, then log in to set it up again.
 - **Design photos** are served only through `/admin/design-photos/[id]` after the admin login is checked: there is no shareable link.
 - **The Supabase Data API is locked down.** Every table has row-level security on, with no policies. **Every new migration that creates a table must also run `ALTER TABLE "<name>" ENABLE ROW LEVEL SECURITY;`**. A test checks this.
 
@@ -134,7 +136,7 @@ The build reads the Collection from the database, so the database must be ready 
 2. On your computer, with `.env` pointing at that Supabase project: `npm run db:deploy`, `npm run db:seed` (base data only, no fake outfits), `npm run setup:storage`. Never run `npm run db:migrate` or `db:seed:sample` against Supabase.
 3. In Vercel → Project → Settings → Environment Variables, add `DATABASE_URL` (pooled, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, `CRON_SECRET` and `APP_URL` (the site's public address, used in messages). `DIRECT_URL` is only needed where migrations run. Optional message keys (`RESEND_API_KEY`, `EMAIL_FROM`, `WHATSAPP_*`) switch email and WhatsApp on; without them no messages are sent.
 4. Deploy. After every later change to `prisma/schema.prisma`, run `npm run db:deploy` **before** pushing.
-5. Log in at `/admin`. Online orders start **closed**. In **Settings**, add the real delivery zones and fees, the payment methods (cash on delivery, and/or the shop's MTN MoMo number with its registered name) and the shop's phone or WhatsApp. In **Collection**, add and publish outfits. Then press **Open online orders**: it refuses until all of these are in place.
+5. Log in at `/admin` and set up two-step login straight away: until then, whoever has the password could set it up. Online orders start **closed**. In **Settings**, add the real delivery zones and fees, the payment methods (cash on delivery, and/or the shop's MTN MoMo number with its registered name) and the shop's phone or WhatsApp. In **Collection**, add and publish outfits. Then press **Open online orders**: it refuses until all of these are in place.
 
 ## Still to decide (from the planning brief)
 

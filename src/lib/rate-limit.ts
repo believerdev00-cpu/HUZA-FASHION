@@ -21,6 +21,8 @@ export const RATE_LIMITS = {
   /** Staff login: per IP and per email address. */
   loginIp: { limit: 30, windowSeconds: 15 * 60 },
   loginEmail: { limit: 10, windowSeconds: 15 * 60 },
+  /** Two-step login codes: per admin account. */
+  twoFactor: { limit: 10, windowSeconds: 15 * 60 },
   /** Custom-design photo upload slots: per IP. */
   uploadSlot: { limit: 30, windowSeconds: 60 * 60 },
   /** Placing an order: per IP. */

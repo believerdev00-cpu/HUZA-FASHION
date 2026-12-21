@@ -75,7 +75,13 @@ for (const c of checks) {
 }
 const email = Boolean(process.env.RESEND_API_KEY) === Boolean(process.env.EMAIL_FROM);
 const wa = Boolean(process.env.WHATSAPP_ACCESS_TOKEN) === Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID);
-if (!email) (problems++, console.log("PROBLEM  email needs both RESEND_API_KEY and EMAIL_FROM"));
-if (!wa) (problems++, console.log("PROBLEM  WhatsApp needs both WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID"));
+if (!email) {
+  problems++;
+  console.log("PROBLEM  email needs both RESEND_API_KEY and EMAIL_FROM");
+}
+if (!wa) {
+  problems++;
+  console.log("PROBLEM  WhatsApp needs both WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID");
+}
 console.log(problems ? `\n${problems} problem(s).` : "\nAll good.");
 process.exit(problems ? 1 : 0);
