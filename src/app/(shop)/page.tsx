@@ -37,6 +37,7 @@ export default function HomePage() {
           </div>
           <AtelierArt className="mx-auto w-full max-w-[15rem] text-gold/80 sm:max-w-xs lg:max-w-sm" />
         </div>
+        <div aria-hidden="true" className="imigongo" />
       </section>
 
       <section aria-label="Why Huza" className="border-b border-border bg-surface">

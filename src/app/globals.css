@@ -216,3 +216,12 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Imigongo band: the triangle motif from the logo, as a thin decorative strip. */
+.imigongo {
+  height: 14px;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyOCIgaGVpZ2h0PSIxNCI+PHBhdGggZD0iTTAgMTQgNyAwbDcgMTR6IiBmaWxsPSIjYTM0MDFjIi8+PHBhdGggZD0iTTE0IDBoMTRsLTcgMTR6IiBmaWxsPSIjZDFhOTU0Ii8+PHBhdGggZD0iTTUgMTQgNyAxMGwyIDR6TTE5IDBoNGwtMiA0eiIgZmlsbD0iIzE3MTIwZiIvPjwvc3ZnPg==");
+  background-repeat: repeat-x;
+  background-position: center;
+  background-size: 28px 14px;
+}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { HuzaMonogram } from "@/components/huza-logo";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = {
@@ -11,6 +12,7 @@ export default function LoginPage(props: PageProps<"/admin/login">) {
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-4 py-16">
       <div>
+        <HuzaMonogram title="Huza Fashion" className="mb-5 h-14 w-auto" />
         <h1 className="text-2xl font-semibold">Huza admin</h1>
         <p className="text-sm text-muted">Sign in to manage the Collection and orders.</p>
       </div>

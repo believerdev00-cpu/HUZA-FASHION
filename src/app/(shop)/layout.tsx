@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { getShopInfo } from "@/lib/collection/catalog";
 import { ContactList } from "@/components/contact-list";
+import { HuzaMonogram, HuzaWordmark } from "@/components/huza-logo";
 import { NAV } from "@/components/site-links";
 import { DesktopLinks, DesktopNav, MobileMenu, MobileNav } from "@/components/site-nav";
 
@@ -26,6 +27,7 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
         {children}
       </div>
       <footer className="mt-20 bg-ink text-sand">
+        <div aria-hidden="true" className="imigongo" />
         <div className="container-page grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1.2fr]">
           <div className="max-w-sm">
             <Wordmark />
@@ -65,9 +67,9 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
 
 function Wordmark() {
   return (
-    <Link href="/" className="group flex items-baseline gap-2 text-white" aria-label="Huza Fashion, home">
-      <span className="font-display text-3xl font-semibold leading-none tracking-wide">Huza</span>
-      <span className="eyebrow text-[0.62rem] text-gold transition-colors group-hover:text-white">Fashion</span>
+    <Link href="/" className="group flex items-center gap-3 text-white" aria-label="Huza Fashion, home">
+      <HuzaMonogram className="h-9 w-auto transition-colors duration-300 group-hover:text-gold sm:h-10" />
+      <HuzaWordmark className="hidden h-[0.6rem] w-auto min-[380px]:block sm:h-[0.7rem]" />
     </Link>
   );
 }
