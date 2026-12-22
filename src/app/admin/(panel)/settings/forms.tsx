@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import type { ActionResult } from "@/lib/admin/admin-action";
 import { inputClass, Result, Submit } from "../form-bits";
-import { orderRulesAction, passwordAction, paymentsAction, shopDetailsAction, zoneAction } from "./actions";
+import { orderRulesAction, passwordAction, paymentsAction, shopDetailsAction, zoneAction, testAlertAction } from "./actions";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -192,6 +192,19 @@ export function PasswordForm() {
       <div>
         <Submit pendingText="Changing…">Change password</Submit>
       </div>
+    </form>
+  );
+}
+
+/** Sends one real test email to the alert address and shows what the provider answered. */
+export function TestAlertForm() {
+  const [state, action] = useActionState<ActionResult, FormData>(testAlertAction, {});
+  return (
+    <form action={action} className="mt-2 grid justify-items-start gap-2">
+      <Submit tone="plain" small pendingText="Sending…">
+        Send a test alert
+      </Submit>
+      <Result state={state} />
     </form>
   );
 }

@@ -79,6 +79,9 @@ if (!email) {
   problems++;
   console.log("PROBLEM  email needs both RESEND_API_KEY and EMAIL_FROM");
 }
+if (email && /@resend\.dev\s*>?\s*$/i.test(process.env.EMAIL_FROM ?? "")) {
+  console.log("NOTE     EMAIL_FROM is Resend's test sender: only admin alerts are emailed (clients need Huza's own verified domain)");
+}
 if (!wa) {
   problems++;
   console.log("PROBLEM  WhatsApp needs both WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID");

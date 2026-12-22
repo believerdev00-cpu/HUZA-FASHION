@@ -38,10 +38,19 @@ export function channelsOn(): { email: boolean; whatsapp: boolean } {
   };
 }
 
+/**
+ * Resend's shared test sender (…@resend.dev) only delivers to the Resend
+ * account owner's own address. While it is used, email goes to the admin
+ * only; clients get email once EMAIL_FROM uses Huza's own verified domain.
+ */
+export function emailToClients(): boolean {
+  return !/@resend\.dev\s*>?\s*$/i.test(process.env.EMAIL_FROM ?? "");
+}
+
 function channelsFor(event: NotifyEvent): Channel[] {
   const on = channelsOn();
   const list: Channel[] = [];
-  if (on.email) list.push("EMAIL");
+  if (on.email && (!CLIENT_EVENTS.has(event) || emailToClients() || logOnly())) list.push("EMAIL");
   if (on.whatsapp && CLIENT_EVENTS.has(event)) list.push("WHATSAPP");
   return list;
 }
@@ -147,6 +156,40 @@ async function adminEmail(): Promise<string | null> {
 }
 
 export class SendError extends Error {}
+
+/** For the admin's Settings page: is email set up, and from which sender. Never shows the key. */
+export function emailStatus(): { on: boolean; from: string | null; clients: boolean } {
+  return { on: channelsOn().email && !logOnly(), from: process.env.EMAIL_FROM || null, clients: emailToClients() };
+}
+
+/**
+ * Sends one test email to the alert address NOW (not through the queue) and
+ * says what the provider answered, so the admin knows email really works.
+ */
+export async function sendTestAlert(): Promise<{ ok: boolean; message: string }> {
+  const s = await getSettings();
+  const to = await adminEmail();
+  if (!to) return { ok: false, message: "There is no alert address. Enter one in “Send admin alerts to”." };
+  if (!emailStatus().on) return { ok: false, message: "Email sending is not set up yet: RESEND_API_KEY and EMAIL_FROM are needed on the server." };
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: process.env.EMAIL_FROM,
+        to: [to],
+        subject: `${s.businessName}: test alert`,
+        text: "This is a test from your website. Admin alerts (new orders, payments to check, Contact page messages) will arrive at this address.",
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) return { ok: true, message: `Sent to ${to}. Check that inbox (and its spam folder) in a minute.` };
+    const body = (await res.json().catch(() => null)) as { message?: string } | null;
+    return { ok: false, message: `Resend refused it (HTTP ${res.status})${body?.message ? `: ${body.message.slice(0, 200)}` : "."}` };
+  } catch {
+    return { ok: false, message: "Could not reach Resend. Try again in a moment." };
+  }
+}
 
 async function sendEmail(to: string, subject: string, text: string, business: string) {
   if (logOnly()) return void console.log(`[notify] email to ${mask(to)}: ${subject} — ${text}`);

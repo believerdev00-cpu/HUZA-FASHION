@@ -5,6 +5,7 @@ import { signOut } from "@/lib/auth";
 import { runAdminAction, type ActionResult } from "@/lib/admin/admin-action";
 import { requireAdmin, type AdminRef } from "@/lib/auth/admin";
 import { SHOP_TAG } from "@/lib/collection/catalog";
+import { sendTestAlert } from "@/lib/notify";
 import {
   changeAdminPassword,
   deleteZone,
@@ -30,6 +31,12 @@ async function run(fn: (admin: AdminRef) => Promise<string>): Promise<ActionResu
   const result = await runAdminAction(fn);
   if (result.ok) updateTag(SHOP_TAG);
   return result;
+}
+
+export async function testAlertAction(): Promise<ActionResult> {
+  await requireAdmin();
+  const r = await sendTestAlert();
+  return r.ok ? { ok: r.message } : { error: r.message };
 }
 
 export async function shopDetailsAction(_prev: ActionResult, fd: FormData): Promise<ActionResult> {

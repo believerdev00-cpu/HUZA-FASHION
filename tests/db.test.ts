@@ -1126,6 +1126,20 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.deepEqual(JSON.parse(calls.find((x) => x.url.includes("resend"))!.body).to, ["admin@test.local"]);
     });
 
+    it("with Resend's test sender, only the admin is emailed", async () => {
+      process.env.EMAIL_FROM = "HUZA FASHION <onboarding@resend.dev>";
+      delete process.env.WHATSAPP_ACCESS_TOKEN;
+      try {
+        assert.equal(n.emailToClients(), false);
+        const o = await order("client@test.local");
+        const rows = await m.db().notification.findMany({ where: { orderId: o.orderId } });
+        assert.deepEqual(rows.map((r) => `${r.event}/${r.toClient ? "client" : "admin"}/${r.channel}`), ["new_order/admin/EMAIL"]);
+      } finally {
+        process.env.EMAIL_FROM = ENV.EMAIL_FROM;
+        process.env.WHATSAPP_ACCESS_TOKEN = ENV.WHATSAPP_ACCESS_TOKEN;
+      }
+    });
+
     it("skips email when the client gave none, and everything once the details are deleted", async () => {
       const o = await order();
       await n.deliverPending();

@@ -6,10 +6,10 @@ import { listZones, readiness } from "@/lib/admin/settings";
 import { getSettings } from "@/lib/settings";
 import { isMomoConfigured } from "@/lib/orders/place";
 import { formatRwf } from "@/lib/format";
-import { channelsOn } from "@/lib/notify";
+import { channelsOn, emailStatus } from "@/lib/notify";
 import { ButtonForm } from "../form-bits";
 import { deleteZoneAction, ordersOpenAction, zoneActiveAction } from "./actions";
-import { PasswordForm, PaymentsForm, RulesForm, ShopForm, ZoneForm } from "./forms";
+import { PasswordForm, PaymentsForm, RulesForm, ShopForm, TestAlertForm, ZoneForm } from "./forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -136,7 +136,7 @@ async function Settings() {
         <h2 id="messages" className="text-lg font-semibold">
           Messages to clients
         </h2>
-        <MessagesStatus />
+        <MessagesStatus alertTo={s.alertEmail ?? admin.email} />
       </section>
 
       {/* ── Password ── */}
@@ -151,18 +151,26 @@ async function Settings() {
   );
 }
 
-function MessagesStatus() {
+function MessagesStatus({ alertTo }: { alertTo: string }) {
   const on = channelsOn();
+  const mail = emailStatus();
   return (
-    <div className="mt-1 grid gap-1 text-sm">
+    <div className="mt-1 grid gap-2 text-sm">
       <p>
         Email: <strong>{on.email ? "on" : "off"}</strong> · WhatsApp: <strong>{on.whatsapp ? "on" : "off"}</strong>
       </p>
+      {on.email && !mail.clients && (
+        <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">
+          Email uses Resend&apos;s test sender: only your alerts are emailed (to {alertTo}). Clients will get emails once Huza has its own email domain.
+        </p>
+      )}
       <p className="text-muted">
         Clients get a message when their order is received, priced, paid, sewn, ready, on its way, delivered, cancelled or refunded; you get an
-        email for new orders, payments to check, accepted prices and popular sizes. Messages are switched on in the website&apos;s technical settings
-        (email: Resend; WhatsApp: Meta Cloud API with an approved template). Without them, clients follow their order on the tracking page.
+        email for new orders, payments to check, accepted prices, Contact page messages and popular sizes, at {alertTo}. Messages are switched on
+        in the website&apos;s technical settings (email: Resend; WhatsApp: Meta Cloud API with an approved template). Without them, clients follow
+        their order on the tracking page.
       </p>
+      <TestAlertForm />
     </div>
   );
 }
