@@ -126,7 +126,7 @@ These are plain URLs protected by `Authorization: Bearer $CRON_SECRET`, so any s
 
 ## Hosting
 
-The app is developed on Vercel Hobby. Hobby **doesn't allow commercial use**, so the project moves to **Vercel Pro before launch**. The app stays portable: it uses no Vercel KV, Blob, Edge Config or other Vercel-only features. Rate limiting uses Postgres, files use Supabase Storage, and cron jobs are plain URLs. Any Node.js host that runs `next start` works.
+**Free plans only** (owner decision): staging runs on Vercel Hobby. Hobby **doesn't allow commercial use**, so the live shop goes on a free host that does (Netlify Free; `netlify.toml` is ready). See **docs/PRODUCTION.md** for the free architecture, its limits and the free answer to each. Free backups: `npm run backup`. The app stays portable: it uses no Vercel KV, Blob, Edge Config or other Vercel-only features. Rate limiting uses Postgres, files use Supabase Storage, and cron jobs are plain URLs. Any Node.js host that runs `next start` works.
 
 ### Deploying (first time)
 

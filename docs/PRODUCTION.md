@@ -1,44 +1,73 @@
-# HUZA FASHION — production plan
+# HUZA FASHION — free production plan
 
-Status (2026-12-22): **not started.** Nothing in this document has been created
-or bought. Every step marked **[approval]** waits for the owner's written OK.
-Staging (`huza-fashion-staging` on Vercel, Supabase `huza-staging`) stays as
-it is, for testing changes before they reach production.
+**Rule (owner, 2026-12-22): free plans only.** No paid plan, trial, domain,
+subscription or payment details, ever. Every service below is used on its
+free tier. Status: production is **not created yet**; creating it needs the
+owner's explicit go-ahead.
 
-## 1. What production is
+## 1. Free architecture
 
-| | Staging (exists) | Production (to create) |
+| Part | Staging (exists) | Production (to create, free) |
 |---|---|---|
-| Vercel project | `huza-fashion-staging` | a NEW project, e.g. `huza-fashion` |
-| Address | huzafashion.vercel.app, huza-fashion-staging.vercel.app | the production project's own address, or Huza's domain |
-| Database + storage | Supabase `huza-staging` | a NEW Supabase project, e.g. `huza-production` |
-| Code | branch `ui-refresh`, deployed from the PC | branch `main`, deployed by Vercel from GitHub |
-| Data | test orders, TEST zone/outfit/employee | **empty**: no staging data is ever copied |
+| Hosting | Vercel **Hobby** — `huza-fashion-staging` | **Netlify Free** (allows commercial sites; see §2) |
+| Address | huza-fashion-staging.vercel.app (+ huzafashion.vercel.app) | `<name>.netlify.app` — free, no domain |
+| Database + photo storage | Supabase **Free** `huza-staging` | a second Supabase **Free** project `huza-production` |
+| Admin alerts by email | Resend **Free** (test sender) | same Resend Free account |
+| Client updates | tracking page + "Send this update on WhatsApp" button | same |
+| Payments | cash on delivery, manual MTN MoMo | same (no payment provider fees) |
+| Backups | `npm run backup` on the owner's PC | same |
+| Code | branch `ui-refresh` | branch `main` (after review) |
+| Data | test orders | **empty** — staging data is never copied |
 
-Before production is created, the address huzafashion.vercel.app should move
-to the production project, or staging gets a clearly named address only
-(e.g. huza-fashion-staging.vercel.app). **[approval]**
+Free limits that matter (check the providers' pages; they change):
+Vercel Hobby ~5,000 image transformations/month; Supabase Free 500 MB
+database, 1 GB files, 5 GB egress/month, 2 active projects, pauses after 7
+days of low activity, no restorable backups; Resend Free 100 emails/day,
+3,000/month; Netlify Free a monthly credit allowance, sites pause when it is
+used up.
 
-## 2. Decisions and costs that need the owner
+## 2. Limits and the free answer to each
 
-1. **Vercel Pro** — Vercel Hobby forbids commercial use. Pro is a monthly
-   subscription per team member (check the current price on vercel.com).
-   **[approval]**
-2. **Supabase plan for production** — the free plan pauses projects after a
-   week without activity and keeps no backups you can restore yourself. The
-   Pro plan (monthly, per project) has daily backups and no pausing.
-   Recommended for a shop taking orders. **[approval]**
-3. **Domain (optional)** — e.g. `huzafashion.rw`. Needed for emails to
-   clients (Resend must verify the sending domain). Yearly fee. **[approval]**
-4. **Email** — a free Resend account is enough for admin alerts (see §6).
-5. **WhatsApp (optional)** — Meta WhatsApp Business account, a phone number
-   and an approved message template. Meta charges per conversation.
-   **[approval]**
+1. **Vercel Hobby is for non-commercial use only.** A shop is commercial, so
+   production must not run on Vercel Hobby. Free answer: **Netlify Free**,
+   whose terms allow commercial sites and which supports Next.js 16. The app
+   is portable (no Vercel-only features); `netlify.toml` and
+   `netlify/functions/cron-*.ts` (the two daily jobs) are ready. Staging can
+   stay on Vercel Hobby: it is a test site, not the shop. *Untested on
+   Netlify until a free Netlify site exists.*
+2. **WhatsApp Business messages cost money** (Meta bills business-started
+   messages). Automatic WhatsApp stays **off**. Free answer: on each order
+   the admin presses **"Send this update on WhatsApp"**; it opens the admin's
+   own WhatsApp with the update written out. Clients can also always follow
+   their order on the tracking page and chat via the site's WhatsApp links.
+3. **Emails to clients need a domain** (paid). Off. Free answer: as above.
+   Admin alerts still work for free with Resend's test sender (§5).
+4. **Supabase Free keeps no restorable backups.** Free answer:
+   `npm run backup` saves settings, zones, employees, templates, outfits with
+   photos, orders (without client details), payments and the audit log to
+   `backups/<date>/` on the owner's PC. Run it weekly and after adding
+   outfits. Client personal data is left out on purpose (it is deleted after
+   30 days and must not live on a computer).
+5. **Supabase Free pauses after 7 days of low activity.** The daily job
+   (01:00 UTC) reads and writes the database every day, which keeps it
+   active. If it is ever paused, Supabase emails a warning first and the
+   project can be restored for free from the dashboard; the site is down
+   until then.
+6. **Supabase Free allows 2 active projects** (per owner). Staging +
+   production use both. If another project already uses a free slot on the
+   same Supabase account, pause the staging project before creating
+   production (it can be restored for free later), or delete staging after
+   launch.
+7. **Image budget.** WebP only, 3 widths, 31-day cache (`next.config.ts`).
+   Each photo is fetched from Supabase once, then served from the host's
+   cache, which also protects the 5 GB Supabase egress.
+8. **No custom domain.** The free `netlify.app` (or `vercel.app`) address is
+   used. Everything works on it, including tracking links in messages.
 
-## 3. Environment variables (production project)
+## 3. Environment variables (production site)
 
-Mark every secret as **Sensitive** in Vercel. Never reuse a staging value:
-each secret is generated fresh for production.
+Mark every secret as secret/sensitive in the host. Never reuse a staging
+value: generate fresh ones for production.
 
 | Name | Needed | Where it comes from |
 |---|---|---|
@@ -47,94 +76,48 @@ each secret is generated fresh for production.
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | same page; server only |
 | `AUTH_SECRET` | yes | new random value, 32+ characters |
 | `CRON_SECRET` | yes | new random value, 32+ characters |
-| `APP_URL` | yes | the production address (used in message links) |
-| `RESEND_API_KEY` + `EMAIL_FROM` | for email | §6 |
-| `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` (+ `WHATSAPP_TEMPLATE_NAME`, `WHATSAPP_TEMPLATE_LANGUAGE`) | for WhatsApp | Meta |
-| `DIRECT_URL` | **not** in Vercel | only on the computer that runs migrations (port 5432) |
+| `APP_URL` | yes | the production address |
+| `RESEND_API_KEY` | for alerts | Resend Free account created with the alert address |
+| `EMAIL_FROM` | for alerts | `HUZA FASHION <onboarding@resend.dev>` |
+| `DIRECT_URL` | **not** on the host | only on the computer that runs migrations |
 
 Must **not** be set in production: `STORAGE_DRIVER=local-dev`,
-`DATABASE_POOL_MAX=1`, `NOTIFY_LOG`, `SEED_ADMIN_PASSWORD` (remove after the
-first seed). `npx tsx scripts/check-env.ts --production` checks all of this.
+`DATABASE_POOL_MAX=1`, `NOTIFY_LOG`, `SEED_ADMIN_PASSWORD`, and the
+`WHATSAPP_*` keys (paid). `npx tsx scripts/check-env.ts --production` checks.
 
-## 4. Database
+## 4. Database (Supabase Free)
 
-1. Create the Supabase project (EU region, like staging). **[approval]**
-2. Turn **off** the Data API (Project settings → API). The app never uses it,
-   and every table is also locked by row-level security.
-3. Create the separate login `huza_app` (LOGIN, NOINHERIT; `USAGE, CREATE` on
-   schema `public`; `CREATE` on database `postgres`), as on staging. The app
-   connects only with it.
-4. From the computer, with `.env` pointing at production:
-   `npm run db:deploy` (applies all 13 migrations, from `20261118000000_init`
-   to `20261226000000_settings_alert_email`), then `npm run db:seed`
-   (**base data only** — never `db:seed:sample`, never `db:migrate`).
-5. Check: every table has row-level security on and the `anon` and
-   `authenticated` roles have no rights (the query used for staging is in the
-   staging verification notes).
+1. Create the free project (EU region, like staging). **[owner go-ahead]**
+2. Turn **off** the Data API (Project settings → API).
+3. Create the separate login `huza_app` (as on staging).
+4. With `.env` pointing at production: `npm run db:deploy` (all 13
+   migrations), `npm run db:seed` (base data only — never `db:seed:sample`,
+   never `db:migrate`), `npm run setup:storage`.
+5. Check: row-level security on every table; `anon`/`authenticated` have no
+   rights; a design photo's public link is refused.
 
-Later changes: run `npm run db:deploy` against production **before** the code
-that needs them is deployed. Migrations only add; none deletes data.
+## 5. Email alerts (Resend Free)
 
-## 5. Storage
+Owner creates the free Resend account **with huzafashion6@gmail.com** and an
+API key ("Sending access"), and enters it in the host's environment settings
+(never in chat). With `EMAIL_FROM` on the test sender the site emails only the
+admin. Proof: Admin → Settings → **Send a test alert**. No card is needed.
 
-`npm run setup:storage` creates two buckets:
-- `outfits` — **public** (outfit photos for the Collection);
-- `custom-designs` — **private** (clients' design photos; opened only through
-  the admin, and deleted with the client's details).
+## 6. Security (same on free plans)
 
-Check after setup: a design photo's public link must be refused (HTTP 400).
+Free tiers keep the same protections: HTTPS, row-level security, private
+photo bucket, server-only secrets, security headers, protected job URLs,
+admin password + two-step login, rate limits in the database. What free
+plans lack: support guarantees, uptime promises and provider backups (§2.4).
 
-## 6. Email alerts
+## 7. Launch order (all free)
 
-The code is ready. Admin alerts go to Settings → "Send admin alerts to".
-- **Without a domain:** create the Resend account **with the alert address**
-  (huzafashion6@gmail.com), create an API key ("Sending access"), set
-  `EMAIL_FROM="HUZA FASHION <onboarding@resend.dev>"`. Resend's test sender
-  only reaches the account owner, so the site then emails **admin alerts
-  only**.
-- **With a domain:** verify it in Resend, set
-  `EMAIL_FROM="HUZA FASHION <orders@<domain>>"`; clients get emails too.
-- Prove it with Admin → Settings → **Send a test alert**: it sends one real
-  email and shows Resend's answer.
-
-## 7. Security checklist (all verified on staging 2026-12-22)
-
-- [ ] Data API off; row-level security on every table; no rights for `anon`/`authenticated`.
-- [ ] Private bucket for design photos; public link refused.
-- [ ] No secret in the public JavaScript (scan the built files).
-- [ ] Security headers (HSTS, frame denial, nosniff, referrer and permissions policies).
-- [ ] `/api/cron/*` answers 401 without `CRON_SECRET`; admin pages redirect to login.
-- [ ] Admin: strong password, then **two-step login set up at first login**
-      (until then, whoever has the password could set it up), recovery codes
-      stored offline.
-- [ ] Orders stay **closed** until real zones, fees, payment details and
-      outfits are entered (the Open button refuses until they are).
-
-## 8. Backups and privacy
-
-- Supabase Pro: daily backups. Free: take a manual dump before every
-  migration (`pg_dump` with `DIRECT_URL`) and keep it encrypted, offline.
-- Backups contain client details until they age out. Keep few, delete old
-  ones: client details are promised to be deleted after the privacy period.
-
-## 9. Vercel settings
-
-- Git-connected to `believerdev00-cpu/HUZA-FASHION`, production branch `main`.
-- Framework: Next.js (also set in `vercel.json`). Node.js: same as staging (26.x).
-- Cron jobs from `vercel.json`: daily job 01:00 UTC, stock-hold release 01:30 UTC.
-- Environment variables only in the **Production** environment; previews of
-  other branches must not get production secrets.
-- Rollback: Vercel's "Instant rollback" to the previous deployment. The
-  database is not rolled back (migrations only add).
-
-## 10. Launch order
-
-1. Owner approves §2 (plans, domain). **[approval]**
-2. Merge `ui-refresh` into `main` through a pull request after review. **[approval]**
-3. Create the Supabase production project and do §4–§5.
-4. Create the Vercel production project, add §3 variables, link the domain.
-5. Deploy; run the checks in §7 on the live production site.
-6. Owner logs in, sets up two-step login, changes the password, enters real
-   zones, fees, payment details, contact details, map link and outfits.
-7. Send a test alert (§6), place one real test order, cancel it.
-8. Owner opens online orders. **[approval]**
+1. Owner says go. **[owner go-ahead]**
+2. Merge `ui-refresh` into `main` after review. **[owner go-ahead]**
+3. Free Supabase production project: §4.
+4. Free Netlify site from the GitHub repo (branch `main`), variables §3.
+5. Deploy, then run the staging checks against the production address.
+6. Owner: two-step login, new password, real zones/fees/payment details,
+   outfits, contact details and map link; Send a test alert.
+7. First `npm run backup` against production.
+8. Owner opens online orders. **[owner go-ahead]**

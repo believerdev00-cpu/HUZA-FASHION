@@ -8,6 +8,8 @@ import { getOrder, listDeliveryPeople, type AdminOrderDetail } from "@/lib/order
 import { STAGE_TEXT } from "@/lib/orders/stage";
 import { STATUS_LABEL } from "@/lib/orders/status";
 import { formatRwf } from "@/lib/format";
+import { getSettings } from "@/lib/settings";
+import { clientUpdateLink, clientUpdateText } from "@/lib/orders/client-update";
 import { Icon, StageBadge, TYPE_LABEL } from "../../ui";
 import { AddNote, AssignDelivery, CancelOrder, CheckPayment, ConfirmCashOrder, FlashArea, QuoteForm, RecordCash, RefundPanel, StepButton } from "./panels";
 
@@ -129,6 +131,7 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
                 </a>
               </dd>
             </div>
+            <WhatsAppUpdate order={order} phone={order.client.phone} />
             {order.client.email && <Row label="Email" value={order.client.email} />}
             <Row label="Address" value={`${order.client.address}${order.deliveryZone ? ` (${order.deliveryZone})` : ""}`} />
             {order.client.notes && <Row label="Client's notes" value={order.client.notes} pre />}
@@ -337,6 +340,34 @@ function Row({ label, value, inline, strong, pre }: { label: string; value: stri
     <div>
       <dt className="text-sm text-muted">{label}</dt>
       <dd className={pre ? "whitespace-pre-line" : ""}>{value}</dd>
+    </div>
+  );
+}
+
+/** Opens the admin's own WhatsApp with the order's current update written out (free; nothing is sent by the site). */
+async function WhatsAppUpdate({ order, phone }: { order: AdminOrderDetail; phone: string }) {
+  const { businessName } = await getSettings();
+  const text = clientUpdateText(order.status, {
+    business: businessName,
+    appUrl: process.env.APP_URL?.replace(/\/+$/, "") || null,
+    trackingCode: order.trackingCode,
+    priceRwf: order.quote?.priceRwf ?? null,
+    amountRwf: order.money.paidRwf,
+    refundDueRwf: order.money.refundDueRwf,
+  });
+  return (
+    <div className="rounded-md border border-green-200 bg-green-50 p-3">
+      <p className="text-sm font-medium text-green-900">Tell the client on WhatsApp (free)</p>
+      <p className="mt-1 text-sm whitespace-pre-line text-green-900/80">{text}</p>
+      <a
+        href={clientUpdateLink(phone, text)}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="mt-2 inline-block rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white"
+      >
+        Send this update on WhatsApp
+      </a>
+      <p className="mt-1 text-xs text-green-900/70">Opens WhatsApp on this phone with the message ready. You press send.</p>
     </div>
   );
 }

@@ -18,6 +18,7 @@ import { createTwoFactorPass, decryptSecret, encryptSecret, isTwoFactorPass, mat
 import { STAGES } from "@/lib/orders/stage";
 import { validateContact } from "@/lib/contact/messages";
 import { cleanMapLink } from "@/lib/contact/map-link";
+import { clientUpdateLink, clientUpdateText } from "@/lib/orders/client-update";
 import { isOpenAt, kigaliMinuteOfWeek, parseOpeningHours } from "@/lib/contact/hours";
 
 describe("tracking codes", () => {
@@ -532,5 +533,18 @@ describe("map link", () => {
     for (const bad of ["http://www.google.com/maps/@-1.9,30.1,17z", "https://evil.example/maps/@-1,30", "javascript:alert(1)", "near the market"]) {
       assert.equal(cleanMapLink(bad), null, bad);
     }
+  });
+});
+
+describe("WhatsApp update links (free, sent by the admin)", () => {
+  const ctx = { business: "HUZA FASHION", appUrl: "https://huzafashion.vercel.app", trackingCode: "HZ-7KQM-3XPD-9TWR", priceRwf: 20000 };
+  it("writes the update for each status, without client details", () => {
+    assert.match(clientUpdateText("RECEIVED", ctx), /^Hello, this is HUZA FASHION\. .*HZ-7KQM-3XPD-9TWR.*huzafashion\.vercel\.app\/track/);
+    assert.match(clientUpdateText("PRICE_SENT", ctx), /20,000/);
+    assert.match(clientUpdateText("ON_THE_WAY", ctx), /on its way/);
+    for (const st of ["RECEIVED", "PRICE_SENT", "BEING_SEWN", "READY", "ON_THE_WAY", "DELIVERED", "CANCELLED"] as const) assert.ok(clientUpdateText(st, ctx).length > 20, st);
+  });
+  it("opens WhatsApp to the client with the text", () => {
+    assert.equal(clientUpdateLink("+250 788 123 456", "Hi & bye"), "https://wa.me/250788123456?text=Hi%20%26%20bye");
   });
 });

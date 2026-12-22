@@ -36,3 +36,6 @@ next-env.d.ts
 
 # development-only local file storage (STORAGE_DRIVER=local-dev)
 /.dev-storage/
+
+# Local backups (npm run backup): private, never committed
+/backups/

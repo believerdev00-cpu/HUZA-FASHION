@@ -20,6 +20,16 @@ const nextConfig: NextConfig = {
     ];
   },
   images: {
+    // Free-plan budget (Vercel Hobby: about 5,000 image transformations a
+    // month; Supabase Free: 5 GB egress). Every photo x width x format is one
+    // transformation, so: WebP only, a few widths, and a 31-day cache. Outfit
+    // photos get a new random name on every upload, so a long cache never
+    // shows an old photo. The optimizer also spares Supabase egress: each
+    // photo is fetched from Supabase once, then served from Vercel's cache.
+    formats: ["image/webp"],
+    deviceSizes: [640, 828, 1200],
+    imageSizes: [160, 320],
+    minimumCacheTTL: 2678400,
     // Collection photos come from the PUBLIC Supabase bucket only. Private
     // custom-design photos are never passed through the image optimizer.
     remotePatterns: [

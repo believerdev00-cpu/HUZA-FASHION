@@ -1,0 +1,8 @@
+# Only used if HUZA FASHION is hosted on Netlify's free plan (which allows
+# commercial sites). Staging stays on Vercel and ignores this file.
+# Netlify detects Next.js and applies its Next.js runtime by itself.
+[build]
+  command = "npm run build"
+
+[functions]
+  directory = "netlify/functions"
