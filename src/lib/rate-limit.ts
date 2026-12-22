@@ -29,6 +29,8 @@ export const RATE_LIMITS = {
   placeOrder: { limit: 10, windowSeconds: 60 * 60 },
   /** Submitting a MoMo transaction ID or accepting a quote: per IP. */
   trackAction: { limit: 20, windowSeconds: 60 * 60 },
+  /** Contact page messages: per IP. */
+  contactMessage: { limit: 5, windowSeconds: 60 * 60 },
 } as const;
 
 export type RateLimitScope = keyof typeof RATE_LIMITS;

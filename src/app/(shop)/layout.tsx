@@ -69,7 +69,7 @@ function Wordmark() {
   return (
     <Link href="/" className="group flex items-center gap-3 text-white" aria-label="Huza Fashion, home">
       <HuzaMonogram className="h-9 w-auto transition-colors duration-300 group-hover:text-gold sm:h-10" />
-      <HuzaWordmark className="hidden h-[0.6rem] w-auto min-[380px]:block sm:h-[0.7rem]" />
+      <HuzaWordmark className="hidden h-[0.7rem] w-auto sm:block md:hidden lg:block" />
     </Link>
   );
 }

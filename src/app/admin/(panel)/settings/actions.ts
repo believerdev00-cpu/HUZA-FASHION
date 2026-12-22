@@ -42,6 +42,7 @@ export async function shopDetailsAction(_prev: ActionResult, fd: FormData): Prom
         email: str(fd, "email"),
         address: str(fd, "address"),
         openingHours: str(fd, "openingHours"),
+        mapUrl: str(fd, "mapUrl"),
       },
       admin,
     );

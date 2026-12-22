@@ -4,6 +4,7 @@ import { purgePersonalData } from "@/lib/privacy/purge";
 import { deleteOldRateLimitBuckets } from "@/lib/rate-limit";
 import { getSettings } from "@/lib/settings";
 import { deliverPending } from "@/lib/notify";
+import { deleteOldContactMessages } from "@/lib/contact/messages";
 import { deleteAbandonedUploads } from "@/lib/storage/custom-design-photos";
 import { CancelReason, OrderStatus, OrderType } from "@/generated/prisma/enums";
 
@@ -58,6 +59,7 @@ export async function runDailyJobs(now = new Date()) {
     notifications: await step("send waiting messages", () => deliverPending(500)),
     oldNotifications: await step("delete old message rows", () => deleteOldNotifications(now)),
     personalData: await step("purge personal data", () => purgePersonalData(now)),
+    contactMessages: await step("delete old contact messages", () => deleteOldContactMessages(now)),
     abandonedUploads: await step("delete abandoned uploads", () => deleteAbandonedUploads(now)),
     rateLimitBuckets: await step("delete old rate-limit rows", () => deleteOldRateLimitBuckets(now)),
   };

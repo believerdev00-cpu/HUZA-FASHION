@@ -4,4 +4,5 @@ export const NAV = [
   { href: "/find-my-fit", label: "Find my fit" },
   { href: "/custom-order", label: "Custom order" },
   { href: "/track", label: "Track order" },
+  { href: "/contact", label: "Contact" },
 ] as const;

@@ -16,6 +16,9 @@ import { inStage, needsWork, type OrderCard } from "@/lib/orders/admin-queries";
 import { transitionProblem, type StatusOrder } from "@/lib/orders/status";
 import { createTwoFactorPass, decryptSecret, encryptSecret, isTwoFactorPass, matchingStep, toBase32, totpAt } from "@/lib/auth/two-factor";
 import { STAGES } from "@/lib/orders/stage";
+import { validateContact } from "@/lib/contact/messages";
+import { cleanMapLink } from "@/lib/contact/map-link";
+import { isOpenAt, kigaliMinuteOfWeek, parseOpeningHours } from "@/lib/contact/hours";
 
 describe("tracking codes", () => {
   it("have the HZ-XXXX-XXXX-XXXX format without look-alike characters", () => {
@@ -468,5 +471,66 @@ describe("two-step login", () => {
     const stored = encryptSecret(secret, "admin1");
     assert.deepEqual(decryptSecret(stored, "admin1"), secret);
     assert.throws(() => decryptSecret(stored, "admin2"));
+  });
+});
+
+describe("contact form checks", () => {
+  const ok = { topic: "outfit", name: "  Aline   Uwase ", phone: "0788 123 456", message: " Do you have it in blue? " };
+  it("accepts and tidies a good message", () => {
+    const v = validateContact(ok);
+    assert.ok("data" in v);
+    assert.deepEqual(v.data, { topic: "outfit", name: "Aline Uwase", phone: "+250788123456", message: "Do you have it in blue?", trackingCode: null });
+  });
+  it("explains each problem", () => {
+    const v = validateContact({ topic: "x", name: "A", phone: "12", message: "", trackingCode: "nope" });
+    assert.ok("fieldErrors" in v);
+    assert.deepEqual(Object.keys(v.fieldErrors).sort(), ["message", "name", "phone", "topic", "trackingCode"]);
+    const long = validateContact({ ...ok, message: "x".repeat(1001) });
+    assert.ok("fieldErrors" in long && long.fieldErrors.message);
+  });
+});
+
+describe("opening hours", () => {
+  // 2026-12-21 is a Monday. Kigali = UTC+2.
+  const at = (iso: string) => kigaliMinuteOfWeek(new Date(iso));
+  it("reads the usual ways of writing hours", () => {
+    const s = parseOpeningHours("Mon–Fri 8:00–18:00; Sat 9:00-14:00; Sun closed");
+    assert.ok(s);
+    assert.equal(isOpenAt(s, at("2026-12-21T06:00:00Z")), true, "Mon 08:00 Kigali");
+    assert.equal(isOpenAt(s, at("2026-12-21T05:59:00Z")), false, "Mon 07:59");
+    assert.equal(isOpenAt(s, at("2026-12-21T16:00:00Z")), false, "Mon 18:00 closes");
+    assert.equal(isOpenAt(s, at("2026-12-26T11:30:00Z")), true, "Sat 13:30");
+    assert.equal(isOpenAt(s, at("2026-12-27T10:00:00Z")), false, "Sun");
+    const am = parseOpeningHours("Monday to Saturday: 8am - 6:30pm");
+    assert.ok(am);
+    assert.equal(isOpenAt(am, at("2026-12-26T16:15:00Z")), true, "Sat 18:15");
+    assert.equal(isOpenAt(am, at("2026-12-27T08:00:00Z")), false, "Sun not listed");
+    for (const always of ["Open 24 hours · Every day", "OPEN 24 HOURS, 7 DAYS A WEEK.", "24/7"]) {
+      const s24 = parseOpeningHours(always);
+      assert.ok(s24 && isOpenAt(s24, at("2026-12-27T01:30:00Z")) && isOpenAt(s24, at("2026-12-23T21:59:00Z")), always);
+    }
+    const daily = parseOpeningHours("Every day 9:00–20:00");
+    assert.ok(daily && isOpenAt(daily, at("2026-12-27T08:00:00Z")));
+  });
+  it("gives up rather than guess", () => {
+    for (const text of ["", "Open most days", "Mon 18:00–08:00", "Mon–Fri 8–18; ask us on weekends", "Mon 25:00–26:00"]) {
+      assert.equal(parseOpeningHours(text), null, text);
+    }
+  });
+});
+
+describe("map link", () => {
+  const pin = "https://www.google.com/maps/search/?api=1&query=-1.9453472,30.1265507";
+  it("keeps only the pin from a long Google Maps link", () => {
+    const shared = "https://www.google.com/maps/place/1%C2%B056'43.3%22S+30%C2%B007'35.6%22E/@-1.9453472,30.1239758,17z/data=!3m1!4b1!4m4!3m3!8m2!3d-1.9453472!4d30.1265507?hl=en&entry=ttu&g_ep=EgoyMDI2MTIxNi4wIKXMDSoASAFQAw%3D%3D";
+    assert.equal(cleanMapLink(shared), pin);
+    assert.equal(cleanMapLink("-1.9453472, 30.1265507"), pin);
+    assert.equal(cleanMapLink("https://maps.app.goo.gl/AbC123"), "https://maps.app.goo.gl/AbC123");
+    assert.equal(cleanMapLink(""), "");
+  });
+  it("refuses links that are not Google Maps", () => {
+    for (const bad of ["http://www.google.com/maps/@-1.9,30.1,17z", "https://evil.example/maps/@-1,30", "javascript:alert(1)", "near the market"]) {
+      assert.equal(cleanMapLink(bad), null, bad);
+    }
   });
 });

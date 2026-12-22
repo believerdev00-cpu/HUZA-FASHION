@@ -14,6 +14,9 @@ import { OrderStatus } from "@/generated/prisma/enums";
 //   - StaffNote             internal order notes (may mention the client)
 //   - Order.quoteNote       Huza's note sent with a custom-design price
 //
+// Contact page messages are deleted on the same delay by
+// deleteOldContactMessages (src/lib/contact/messages.ts), also in the daily job.
+//
 // It KEEPS the order record (Order, OrderItem, Payment, StockReservation):
 // outfit, measurement set, order type, prices, amounts paid, payment method,
 // dates, status and delivery zone, so sales and income reports keep working.

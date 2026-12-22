@@ -22,6 +22,7 @@ type Shop = {
   email: string | null;
   address: string | null;
   openingHours: string | null;
+  mapUrl: string | null;
 };
 
 export function ShopForm({ shop }: { shop: Shop }) {
@@ -45,8 +46,11 @@ export function ShopForm({ shop }: { shop: Shop }) {
       <Field label="Address (optional)">
         <input name="address" maxLength={300} defaultValue={shop.address ?? ""} className={inputClass} />
       </Field>
-      <Field label="Opening hours (optional)">
-        <input name="openingHours" maxLength={200} defaultValue={shop.openingHours ?? ""} className={inputClass} placeholder="Mon–Sat 8:00–18:00" />
+      <Field label="Map link (optional)" hint="In Google Maps, open Huza’s place, tap Share, copy the link and paste it here. Clients get a button that opens the exact spot.">
+        <input name="mapUrl" type="url" maxLength={2000} defaultValue={shop.mapUrl ?? ""} className={inputClass} placeholder="https://maps.app.goo.gl/…" />
+      </Field>
+      <Field label="Opening hours (optional)" hint="Separate the days with ; for example: Mon–Fri 8:00–18:00; Sat 9:00–14:00; Sun closed. Written like this, the Contact page shows “Open now” or “Closed now”.">
+        <input name="openingHours" maxLength={200} defaultValue={shop.openingHours ?? ""} className={inputClass} placeholder="Mon–Fri 8:00–18:00; Sat 9:00–14:00; Sun closed" />
       </Field>
       <Result state={state} />
       <div>

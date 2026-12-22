@@ -140,6 +140,9 @@ export default function HomePage() {
               <Contact />
             </Suspense>
           </div>
+          <Link href="/contact" className="link-grow mt-5 inline-block font-medium text-brand">
+            All the ways to reach us →
+          </Link>
         </div>
       </section>
     </main>

@@ -414,6 +414,8 @@ model Settings {
   email                     String?
   address                   String?
   openingHours              String?
+  /// Google Maps link to the shop, for the Contact page (src/lib/contact/map-link.ts).
+  mapUrl                    String?
   /// OFF until staff order management is ready and zones/payment details are
   /// entered. While off, order forms are closed and the server refuses orders.
   ordersOpen                Boolean         @default(false)
@@ -544,4 +546,22 @@ model Notification {
 
   @@index([status, createdAt])
   @@index([orderId])
+}
+
+// ════════ CONTACT MESSAGES — the Contact page's form ════════
+/// A message a visitor sent from the Contact page. Personal data (name,
+/// phone, message): deleted Settings.personalDataRetentionDays after it
+/// arrived, by the daily job (src/lib/contact/messages.ts).
+model ContactMessage {
+  id           String    @id @default(cuid())
+  topic        String // "outfit" | "order" | "custom" | "other" (src/lib/contact/messages.ts)
+  name         String
+  phone        String // E.164
+  message      String
+  trackingCode String?
+  createdAt    DateTime  @default(now())
+  handledAt    DateTime?
+
+  @@index([handledAt, createdAt])
+  @@index([createdAt])
 }

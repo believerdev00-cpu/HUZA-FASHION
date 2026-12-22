@@ -37,6 +37,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       ...(await import("@/lib/privacy/purge")),
       ...(await import("@/lib/jobs/daily")),
       ...(await import("@/lib/rate-limit")),
+      ...(await import("@/lib/contact/messages")),
     };
   }
 
@@ -68,7 +69,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       TRUNCATE "Notification", "Payment", "StockReservation", "CustomDesignPhoto", "OrderItemMeasurement",
         "OrderPersonalData", "OrderItem", "Order", "RequestedMeasurementMonth",
         "RequestedMeasurementGroup", "MeasurementSet", "OutfitPhoto", "Outfit",
-        "MeasurementTemplate", "RateLimitBucket", "Settings", "AdminUser", "Employee", "DeliveryZone", "Occasion" CASCADE`);
+        "MeasurementTemplate", "RateLimitBucket", "Settings", "AdminUser", "Employee", "DeliveryZone", "Occasion", "ContactMessage" CASCADE`);
     await db.settings.create({ data: { id: 1 } });
     const t = await db.measurementTemplate.create({
       data: { name: "Dress", fields: [{ key: "bust", label: "Bust" }, { key: "waist", label: "Waist" }] },
@@ -1198,6 +1199,51 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.match(payments, /TX123/);
       assert.match(payments, /,-3000,/);
       for (const csv of [orders, payments]) assert.ok(!/Secret Name|788999888|Hidden Road/.test(csv), "no personal data in exports");
+    });
+  });
+
+  describe("contact messages", () => {
+    const valid = { topic: "order", name: "Test Visitor", phone: "0788 123 456", message: "Where is my order?", trackingCode: "hz7kqm3xpd9twr" };
+
+    it("saves a checked message with an admin alert that holds no personal data", async () => {
+      const v = m.validateContact(valid);
+      assert.ok("data" in v);
+      const id = await m.saveContactMessage(v.data);
+      const row = await m.db().contactMessage.findUniqueOrThrow({ where: { id } });
+      assert.equal(row.phone, "+250788123456");
+      assert.equal(row.trackingCode, "HZ-7KQM-3XPD-9TWR");
+      const alerts = await m.db().notification.findMany({ where: { targetId: id } });
+      for (const a of alerts) {
+        assert.equal(a.event, "new_message");
+        assert.equal(a.toClient, false);
+        assert.equal(a.orderId, null);
+      }
+      assert.equal(await m.countNewContactMessages(), 1);
+      assert.ok(await m.setContactMessageHandled(id, true));
+      assert.equal(await m.countNewContactMessages(), 0);
+    });
+
+    it("the database refuses rows that skip the checks", async () => {
+      await assert.rejects(m.db().contactMessage.create({ data: { topic: "spam", name: "Ab", phone: "+250788123456", message: "hello" } }));
+      await assert.rejects(m.db().contactMessage.create({ data: { topic: "other", name: "Ab", phone: "0788", message: "hello" } }));
+      await assert.rejects(m.db().contactMessage.create({ data: { topic: "other", name: "Ab", phone: "+250788123456", message: "x".repeat(1001) } }));
+    });
+
+    it("are deleted after the privacy period, answered or not", async () => {
+      const now = new Date("2026-12-31T12:00:00Z");
+      const base = { topic: "other", name: "Visitor", phone: "+250788123456", message: "A question" };
+      const old = await m.db().contactMessage.create({ data: { ...base, createdAt: new Date("2026-11-20T12:00:00Z") } });
+      const recent = await m.db().contactMessage.create({ data: { ...base, createdAt: new Date("2026-12-20T12:00:00Z"), handledAt: now } });
+      assert.equal(await m.deleteOldContactMessages(now), 1);
+      assert.equal(await m.db().contactMessage.count({ where: { id: old.id } }), 0);
+      assert.equal(await m.db().contactMessage.count({ where: { id: recent.id } }), 1);
+      const daily = await m.runDailyJobs(new Date("2027-02-01T00:00:00Z"));
+      assert.equal(daily.contactMessages, 1);
+    });
+
+    it("are rate limited per connection", async () => {
+      for (let i = 0; i < 5; i++) assert.ok((await m.consumeRateLimit("contactMessage", "10.0.0.9")).allowed);
+      assert.equal((await m.consumeRateLimit("contactMessage", "10.0.0.9")).allowed, false);
     });
   });
 

@@ -99,6 +99,14 @@ async function build(n: { event: string; toClient: boolean; orderId: string | nu
     return { recipient: { email: admin }, ...messageFor(event, { business: s.businessName, appUrl, outfitName: group.outfit.name, requestCount: group.requestCount }) };
   }
 
+  if (event === "new_message") {
+    // The alert never carries the message itself: the admin reads it after logging in.
+    const exists = n.targetId ? await db().contactMessage.count({ where: { id: n.targetId } }) : 0;
+    const admin = await adminEmail();
+    if (!exists || !admin) return { skip: "nothing to send" };
+    return { recipient: { email: admin }, ...messageFor(event, { business: s.businessName, appUrl }) };
+  }
+
   if (!n.orderId) return { skip: "no order" };
   const order = await db().order.findUnique({
     where: { id: n.orderId },

@@ -45,8 +45,10 @@ export type ShopInfo = {
   email: string | null;
   address: string | null;
   openingHours: string | null;
+  mapUrl: string | null;
   fitMarginCm: number;
   depositPercent: number;
+  retentionDays: number;
 };
 
 // Without a database (e.g. `next build` on a machine with no .env), wait for
@@ -139,8 +141,10 @@ async function loadShopInfo(): Promise<ShopInfo> {
     email: s.email,
     address: s.address,
     openingHours: s.openingHours,
+    mapUrl: s.mapUrl,
     fitMarginCm: s.fitMarginCm,
     depositPercent: s.depositPercent,
+    retentionDays: s.personalDataRetentionDays,
   };
 }
 

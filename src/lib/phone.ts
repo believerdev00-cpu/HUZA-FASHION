@@ -10,3 +10,8 @@ export function normalizePhone(input: string, defaultCountry: "RW" = "RW"): stri
   if (!parsed || !parsed.isValid()) return null;
   return parsed.number;
 }
+
+/** For display: "+250 783 499 962". Falls back to the stored text. */
+export function displayPhone(stored: string): string {
+  return parsePhoneNumberFromString(stored, "RW")?.formatInternational() ?? stored;
+}

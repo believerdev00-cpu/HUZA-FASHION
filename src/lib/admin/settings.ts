@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { cleanMapLink } from "@/lib/contact/map-link";
 import { z } from "zod";
 import { db, type Tx } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
@@ -47,6 +48,12 @@ function optionalPhone(value: string, what: string): string | null {
   return e164;
 }
 
+function mapLinkOrFail(value: string): string | null {
+  const link = cleanMapLink(value);
+  if (link === null) throw new SettingsError("Paste a Google Maps link (Share → Copy link), or leave it empty.");
+  return link || null;
+}
+
 // ─── Shop details (shown to clients) ────────────────────────────────────
 
 const shopSchema = z.object({
@@ -61,6 +68,7 @@ const shopSchema = z.object({
     .transform((v) => v.toLowerCase() || null),
   address: optionalText(300, "address"),
   openingHours: optionalText(200, "opening hours"),
+  mapUrl: z.string().max(2000, "This map link is too long").default(""),
 });
 
 export async function updateShopDetails(input: z.input<typeof shopSchema>, admin: Admin) {
@@ -70,6 +78,7 @@ export async function updateShopDetails(input: z.input<typeof shopSchema>, admin
     ...parsed.data,
     phone: optionalPhone(parsed.data.phone, "phone number"),
     whatsappNumber: optionalPhone(parsed.data.whatsappNumber, "WhatsApp number"),
+    mapUrl: mapLinkOrFail(parsed.data.mapUrl),
   };
   await getSettings();
   await db().$transaction(async (tx) => {

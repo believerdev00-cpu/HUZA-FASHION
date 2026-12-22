@@ -22,7 +22,8 @@ export type NotifyEvent =
   | "new_order"
   | "payment_to_check"
   | "quote_accepted"
-  | "popular_request";
+  | "popular_request"
+  | "new_message";
 
 export const CLIENT_EVENTS: ReadonlySet<NotifyEvent> = new Set([
   "order_received",
@@ -134,6 +135,11 @@ export function messageFor(event: NotifyEvent, c: MessageContext): { subject: st
       return { subject: `Payment to check (${code})`, text: `A client sent a Mobile Money transaction ID for order ${code}. Please check it on the phone.${admin}` };
     case "quote_accepted":
       return { subject: `Price accepted (${code})`, text: `The client accepted the price for order ${code}.${admin}` };
+    case "new_message":
+      return {
+        subject: `New message from the Contact page`,
+        text: `A visitor sent a message from the Contact page. Read it and reply from the admin.${c.appUrl ? ` ${c.appUrl}/admin/messages` : ""}`,
+      };
     case "popular_request":
       return {
         subject: `A size is in demand: ${c.outfitName ?? "an outfit"}`,
