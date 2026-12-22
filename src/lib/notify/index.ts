@@ -140,6 +140,8 @@ async function build(n: { event: string; toClient: boolean; orderId: string | nu
 }
 
 async function adminEmail(): Promise<string | null> {
+  const { alertEmail } = await getSettings();
+  if (alertEmail) return alertEmail;
   const a = await db().adminUser.findFirst({ where: { active: true }, orderBy: { createdAt: "asc" }, select: { email: true } });
   return a?.email ?? null;
 }

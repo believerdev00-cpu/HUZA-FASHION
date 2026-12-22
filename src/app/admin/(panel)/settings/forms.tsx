@@ -23,6 +23,7 @@ type Shop = {
   address: string | null;
   openingHours: string | null;
   mapUrl: string | null;
+  alertEmail: string | null;
 };
 
 export function ShopForm({ shop }: { shop: Shop }) {
@@ -42,6 +43,9 @@ export function ShopForm({ shop }: { shop: Shop }) {
       </div>
       <Field label="Email (optional)">
         <input name="email" type="email" maxLength={200} defaultValue={shop.email ?? ""} className={inputClass} />
+      </Field>
+      <Field label="Send admin alerts to (optional)" hint="New orders, payments to check and Contact page messages are emailed here (once email sending is set up). Not shown to clients. Empty: your login email.">
+        <input name="alertEmail" type="email" maxLength={200} defaultValue={shop.alertEmail ?? ""} className={inputClass} />
       </Field>
       <Field label="Address (optional)">
         <input name="address" maxLength={300} defaultValue={shop.address ?? ""} className={inputClass} />

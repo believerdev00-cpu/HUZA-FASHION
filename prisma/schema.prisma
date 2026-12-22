@@ -416,6 +416,9 @@ model Settings {
   openingHours              String?
   /// Google Maps link to the shop, for the Contact page (src/lib/contact/map-link.ts).
   mapUrl                    String?
+  /// Where admin alerts (new order, payment to check, new message...) are
+  /// emailed. Empty: the admin login email.
+  alertEmail                String?
   /// OFF until staff order management is ready and zones/payment details are
   /// entered. While off, order forms are closed and the server refuses orders.
   ordersOpen                Boolean         @default(false)

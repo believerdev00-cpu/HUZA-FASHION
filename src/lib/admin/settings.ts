@@ -69,6 +69,13 @@ const shopSchema = z.object({
   address: optionalText(300, "address"),
   openingHours: optionalText(200, "opening hours"),
   mapUrl: z.string().max(2000, "This map link is too long").default(""),
+  alertEmail: z
+    .string()
+    .trim()
+    .max(200)
+    .refine((v) => v === "" || z.email().safeParse(v).success, "Enter a valid email address for alerts, or leave it empty")
+    .transform((v) => v.toLowerCase() || null)
+    .default(""),
 });
 
 export async function updateShopDetails(input: z.input<typeof shopSchema>, admin: Admin) {

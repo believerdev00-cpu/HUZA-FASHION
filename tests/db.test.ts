@@ -1107,6 +1107,25 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.ok(!stored.includes("0788") && !stored.includes("+250") && !stored.includes("client@test.local"), "outbox holds no contact details");
     });
 
+    it("a Contact page message emails the alert address, without the message itself", async () => {
+      const c = await import("@/lib/contact/messages");
+      await m.db().settings.update({ where: { id: 1 }, data: { alertEmail: "owner@test.local" } });
+      const v = c.validateContact({ topic: "other", name: "Private Visitor", phone: "0788 555 444", message: "Secret question about my dress" });
+      assert.ok("data" in v);
+      await c.saveContactMessage(v.data);
+      assert.deepEqual(await n.deliverPending(), { sent: 1, skipped: 0, failed: 0 });
+      const mail = calls.find((x) => x.url.includes("resend"))!;
+      assert.deepEqual(JSON.parse(mail.body).to, ["owner@test.local"]);
+      assert.ok(mail.body.includes("https://huza.example/admin/messages"));
+      assert.ok(!/Private Visitor|788 ?555|Secret question/.test(mail.body), "no personal data in the alert");
+      // Without an alert address, the admin login email is used.
+      await m.db().settings.update({ where: { id: 1 }, data: { alertEmail: null } });
+      calls = [];
+      await c.saveContactMessage(v.data);
+      await n.deliverPending();
+      assert.deepEqual(JSON.parse(calls.find((x) => x.url.includes("resend"))!.body).to, ["admin@test.local"]);
+    });
+
     it("skips email when the client gave none, and everything once the details are deleted", async () => {
       const o = await order();
       await n.deliverPending();
