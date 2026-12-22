@@ -11,8 +11,8 @@ export const metadata: Metadata = {
 
 export default function CustomOrderPage() {
   return (
-    <main className="mx-auto w-full max-w-xl px-4 py-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Custom design</h1>
+    <main className="mx-auto w-full max-w-xl px-4 py-10 sm:px-6 sm:py-14">
+      <h1 className="text-4xl sm:text-5xl">Custom design</h1>
       <p className="mt-2 text-muted">
         Have a design in mind? Send us photos and a description. We reply with a price before anything is sewn.
       </p>

@@ -37,7 +37,7 @@ export function FitForm({ templates, fitMarginCm }: { templates: Template[]; fit
         ))}
       </div>
       <div className="mt-8 flex flex-wrap items-center gap-4">
-        <Link href="/collection" className="rounded-md bg-brand px-5 py-3 font-medium text-brand-foreground">
+        <Link href="/collection" className="btn-primary">
           See what fits me
         </Link>
         {hasAny && (
@@ -90,7 +90,7 @@ function TemplateForm({
   }
 
   return (
-    <form onSubmit={onSubmit} aria-labelledby={`${id}-title`} className="rounded-lg border border-border bg-surface p-4">
+    <form onSubmit={onSubmit} aria-labelledby={`${id}-title`} className="rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-4">
       <h2 id={`${id}-title`} className="font-semibold">
         {template.name}
         {complete && <span className="ml-2 text-xs font-normal text-brand">Complete</span>}
@@ -127,7 +127,7 @@ function TemplateForm({
         </p>
       )}
       <div className="mt-3 flex items-center gap-3">
-        <button type="submit" className="rounded-md border border-border px-4 py-2 text-sm font-medium">
+        <button type="submit" className="btn-outline min-h-11 border-border px-5 py-2 hover:border-brand hover:text-brand">
           Save on this device
         </button>
         <span className="text-sm text-muted" aria-live="polite">

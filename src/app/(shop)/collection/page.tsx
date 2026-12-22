@@ -10,8 +10,8 @@ export const metadata: Metadata = {
 
 export default function CollectionPage() {
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-8">
-      <h1 className="text-3xl font-semibold tracking-tight">The Collection</h1>
+    <main className="container-page py-10 sm:py-14">
+      <h1 className="text-4xl sm:text-5xl">The Collection</h1>
       <p className="mt-2 max-w-xl text-muted">
         Every outfit comes in ready sizes, or sewn in your own measurements.
       </p>

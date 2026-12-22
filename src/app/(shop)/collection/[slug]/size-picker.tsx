@@ -109,18 +109,18 @@ export function SizePicker({
           (selected ? (
             <Link
               href={`/order/${slug}?size=${encodeURIComponent(selected)}`}
-              className="rounded-md bg-brand px-5 py-3 text-center font-medium text-brand-foreground"
+              className="btn-primary"
             >
               Order size {selected}
             </Link>
           ) : (
-            <span className="rounded-md bg-brand px-5 py-3 text-center font-medium text-brand-foreground opacity-50">
+            <span className="btn-primary opacity-50">
               Choose a size
             </span>
           ))}
         <Link
           href={`/order/${slug}?sewn=1`}
-          className="rounded-md border border-border bg-surface px-5 py-3 text-center font-medium"
+          className="btn-outline border-border bg-surface hover:border-brand hover:text-brand"
         >
           Sew it in my measurements · {depositPercent}% deposit
         </Link>
@@ -141,7 +141,7 @@ function FitMessage({
   templateName: string;
 }) {
   if (!ready || !result) return null;
-  const box = "mt-4 rounded-lg border border-border bg-surface p-3 text-sm";
+  const box = "mt-4 rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-3 text-sm";
 
   if (!hasAny || result.kind === "incomplete") {
     const missing = result.kind === "incomplete" && hasAny ? result.missing.map((f) => f.label.toLowerCase()) : null;

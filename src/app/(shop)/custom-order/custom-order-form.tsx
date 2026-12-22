@@ -111,7 +111,7 @@ export function CustomOrderForm({
             </ul>
           )}
           {photos.length < maxPhotos && (
-            <label className="cursor-pointer justify-self-start rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium">
+            <label className="btn-outline min-h-11 cursor-pointer justify-self-start border-border bg-surface px-5 py-2 hover:border-brand hover:text-brand">
               Add photos
               <input ref={fileInput} type="file" accept={ACCEPT} multiple className="sr-only" onChange={(e) => addFiles(e.target.files)} />
             </label>
@@ -131,7 +131,7 @@ export function CustomOrderForm({
 
       <ContactFields state={state} zones={zones} retentionDays={retentionDays} />
 
-      <p className="rounded-lg border border-border bg-surface p-4 text-sm text-muted">
+      <p className="rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-4 text-sm text-muted">
         Nothing is paid now. Huza looks at your design and sends you a price on your tracking page. If you accept it, sewing
         starts after a {depositPercent}% deposit; you pay the rest on delivery.
       </p>

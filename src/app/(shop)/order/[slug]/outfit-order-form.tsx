@@ -50,7 +50,7 @@ export function OutfitOrderForm({ mode, outfit, initialSize, zones, methods, dep
           ) : (
             <div className="flex flex-wrap gap-2">
               {inStock.map((s) => (
-                <label key={s.label} className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 has-[:checked]:border-brand has-[:checked]:bg-brand/10">
+                <label key={s.label} className="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-surface transition-colors hover:border-brand/50 px-3 py-2 has-[:checked]:border-brand has-[:checked]:bg-brand/10">
                   <input
                     type="radio"
                     name="setLabel"
@@ -82,7 +82,7 @@ export function OutfitOrderForm({ mode, outfit, initialSize, zones, methods, dep
         <fieldset className="grid gap-2">
           <legend className="mb-2 font-semibold">Payment</legend>
           {methods.map((m) => (
-            <label key={m} className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-surface p-3 has-[:checked]:border-brand">
+            <label key={m} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface transition-colors hover:border-brand/50 p-3 has-[:checked]:border-brand">
               <input
                 type="radio"
                 name="paymentMethod"
@@ -101,7 +101,7 @@ export function OutfitOrderForm({ mode, outfit, initialSize, zones, methods, dep
         </fieldset>
       )}
 
-      <section aria-label="Summary" className="grid gap-1 rounded-lg border border-border bg-surface p-4 text-sm">
+      <section aria-label="Summary" className="grid gap-1 rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-4 text-sm">
         <Row label={outfit.name} value={formatRwf(outfit.priceRwf)} />
         <Row label="Delivery" value={fee === null ? "Choose a zone" : fee === 0 ? "Free" : formatRwf(fee)} />
         <div className="mt-1 border-t border-border pt-2">
@@ -156,7 +156,7 @@ function MeasurementFields({ templateName, fields, state }: { templateName: stri
             setFilled(Object.fromEntries(fields.map((f) => [f.key, saved[f.key]?.toString() ?? ""])));
             setVersion((v) => v + 1);
           }}
-          className="justify-self-start rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium"
+          className="btn-outline min-h-11 justify-self-start border-border bg-surface px-5 py-2 hover:border-brand hover:text-brand"
         >
           Use my measurements from Find my fit
         </button>

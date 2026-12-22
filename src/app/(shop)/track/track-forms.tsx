@@ -38,18 +38,18 @@ export function DeclineQuoteForm() {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <button type="button" onClick={() => setAsking(true)} className="mt-3 w-full rounded-md border border-border bg-surface px-5 py-3 font-medium">
+      <button type="button" onClick={() => setAsking(true)} className="mt-3 w-full btn-outline border-border bg-surface hover:border-brand hover:text-brand">
         No thanks
       </button>
     );
   }
   return (
-    <form action={action} className="mt-3 grid gap-2 rounded-md border border-border bg-surface p-3">
+    <form action={action} className="mt-3 grid gap-3 rounded-2xl border border-border bg-surface p-4">
       <p className="text-sm">Close this order? Huza will not sew this design. You can send a new design at any time.</p>
       <input type="hidden" name="confirm" value="yes" />
       <FormError state={state} />
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => setAsking(false)} className="rounded-md border border-border px-4 py-3 font-medium">
+        <button type="button" onClick={() => setAsking(false)} className="btn-outline border-border hover:border-brand hover:text-brand">
           Keep it
         </button>
         <SubmitButton pendingText="Closing…">Yes, close it</SubmitButton>

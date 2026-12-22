@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Order", robots: { index: false } };
 // /order/<outfit>?sewn=1   → made to measure
 export default function OrderPage(props: PageProps<"/order/[slug]">) {
   return (
-    <main className="mx-auto w-full max-w-xl px-4 py-6">
+    <main className="mx-auto w-full max-w-xl px-4 py-10 sm:px-6 sm:py-14">
       <Suspense fallback={<div className="mt-10 h-96 animate-pulse rounded-lg bg-border/60" aria-hidden="true" />}>
         <OrderContent {...props} />
       </Suspense>
@@ -34,7 +34,7 @@ async function OrderContent({ params, searchParams }: PageProps<"/order/[slug]">
       <Link href={`/collection/${outfit.slug}`} className="text-sm text-muted hover:text-foreground">
         ← {outfit.name}
       </Link>
-      <h1 className="mt-4 text-2xl font-semibold tracking-tight">
+      <h1 className="mt-4 text-4xl sm:text-5xl">
         {mode === "ready" ? `Order ${outfit.name}` : `${outfit.name}, sewn in your measurements`}
       </h1>
       <p className="mt-1 text-muted">

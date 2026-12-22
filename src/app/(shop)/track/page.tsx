@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Track my order", robots: { index: fa
 // is shown: see getTrackingView.
 export default function TrackPage(props: PageProps<"/track">) {
   return (
-    <main className="mx-auto w-full max-w-xl px-4 py-6">
+    <main className="mx-auto w-full max-w-xl px-4 py-10 sm:px-6 sm:py-14">
       <Suspense fallback={<div className="h-96 animate-pulse rounded-lg bg-border/60" aria-hidden="true" />}>
         <TrackContent {...props} />
       </Suspense>
@@ -34,7 +34,7 @@ async function TrackContent({ searchParams }: PageProps<"/track">) {
   if (!view) {
     return (
       <>
-        <h1 className="text-2xl font-semibold tracking-tight">Track my order</h1>
+        <h1 className="text-4xl sm:text-5xl">Track my order</h1>
         <p className="mt-2 text-muted">Enter the tracking code we sent you and the phone number you ordered with.</p>
         <LookupForm />
       </>
@@ -79,7 +79,7 @@ function OrderView({ view, placed, paid }: { view: TrackingView; placed: boolean
         {TYPE_LABEL[view.type]} · placed {dateFmt.format(view.placedAt)}
       </p>
 
-      <section aria-labelledby="status" className="mt-6 rounded-lg border border-border bg-surface p-4">
+      <section aria-labelledby="status" className="mt-6 rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-4">
         <h1 id="status" className="text-xl font-semibold">
           {STATUS_LABEL[view.status]}
         </h1>
@@ -96,7 +96,7 @@ function OrderView({ view, placed, paid }: { view: TrackingView; placed: boolean
 
       <NextStep view={view} />
 
-      <section aria-labelledby="summary" className="mt-6 grid gap-1 rounded-lg border border-border bg-surface p-4 text-sm">
+      <section aria-labelledby="summary" className="mt-6 grid gap-1 rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-4 text-sm">
         <h2 id="summary" className="mb-1 font-semibold">
           Summary
         </h2>
@@ -122,7 +122,7 @@ function OrderView({ view, placed, paid }: { view: TrackingView; placed: boolean
 
 function NextStep({ view }: { view: TrackingView }) {
   if (view.cancelled || view.status === "DELIVERED") return null;
-  const box = "mt-6 rounded-lg border border-brand/40 bg-brand/5 p-4 text-sm";
+  const box = "mt-6 rounded-2xl border border-brand/30 bg-brand/5 p-5 text-sm";
 
   if (view.pendingPayment) {
     return (

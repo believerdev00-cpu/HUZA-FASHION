@@ -1,14 +1,24 @@
 @import "tailwindcss";
 
-/* Placeholder brand colours until Huza's logo and colours arrive. */
+/*
+ * Huza Fashion design tokens: a warm "atelier" palette.
+ * Terracotta is the brand colour (calls to action); gold is used sparingly
+ * for small highlights on dark sections. Change the brand here, in one place,
+ * when Huza's logo and colours arrive. Admin pages use the same tokens.
+ */
 :root {
-  --background: #fafaf9;
-  --foreground: #1c1917;
-  --muted: #78716c;
-  --surface: #ffffff;
-  --border: #e7e5e4;
-  --brand: #9a3412;
+  --background: #f7f2ea; /* warm ivory */
+  --foreground: #17120f; /* espresso ink */
+  --muted: #6b6158; /* 5.5:1 on ivory */
+  --surface: #fffdf9;
+  --border: #e6ddd0;
+  --brand: #a3401c; /* terracotta, 5.6:1 on ivory */
+  --brand-deep: #7e2f12;
   --brand-foreground: #ffffff;
+  --ink: #17120f;
+  --ink-soft: #2a221d;
+  --gold: #d1a954;
+  --sand: #d9cbb8; /* light text on dark sections */
 }
 
 @theme inline {
@@ -18,12 +28,191 @@
   --color-surface: var(--surface);
   --color-border: var(--border);
   --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
   --color-brand-foreground: var(--brand-foreground);
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-gold: var(--gold);
+  --color-sand: var(--sand);
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-display: var(--font-cormorant), Georgia, "Times New Roman", serif;
+  --shadow-card: 0 1px 2px rgb(23 18 15 / 0.04), 0 10px 28px rgb(23 18 15 / 0.07);
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    /* Focused fields and #links stay clear of the sticky header. */
+    scroll-padding-top: 5.5rem;
+    scroll-behavior: smooth;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-wrap: anywhere;
+  }
+  table,
+  main button {
+    overflow-wrap: break-word;
+  }
+  :where(.grid) > *,
+  fieldset {
+    min-width: 0;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--brand) 22%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1.15rem;
+    height: 1.15rem;
+    flex-shrink: 0;
+    accent-color: var(--brand);
+  }
+  /* The shop's headings use the display serif; admin pages keep the plain font. */
+  [data-shop] :is(h1, h2) {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  [data-shop] h1 {
+    line-height: 1.05;
+  }
+  /* Form fields in the shop: calm borders, a clear brand focus ring. */
+  [data-shop] main :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+    border-radius: 0.6rem;
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  [data-shop] main :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea):focus {
+    outline: none;
+    border-color: var(--brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
+  }
+}
+
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold tracking-[0.28em] uppercase;
+  }
+  .btn-primary {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-center text-sm font-semibold text-brand-foreground transition duration-200 hover:bg-brand-deep active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-lg motion-safe:hover:shadow-brand/25;
+  }
+  .btn-gold {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-gold px-6 py-3 text-center text-sm font-semibold text-ink transition duration-200 hover:bg-[#e0bd6e] active:scale-[0.98] motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-lg motion-safe:hover:shadow-gold/25;
+  }
+  .btn-outline {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-current px-6 py-3 text-center text-sm font-semibold transition duration-200 active:scale-[0.98] motion-safe:hover:-translate-y-0.5;
+  }
+  .card {
+    @apply rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)];
+  }
+  /* Text links and small buttons get a finger-sized target on touch screens. */
+  .tap {
+    @apply inline-flex min-h-11 items-center lg:min-h-8 pointer-coarse:min-h-11;
+  }
+}
+
+/* iPhones zoom the page when a field's text is under 16px. */
+@media (max-width: 639px) {
+  main :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    font-size: 16px;
+  }
+}
+
+/*
+ * Motion: CSS only. Everything is fully visible without it: browsers without
+ * scroll-driven animations, and visitors who ask for reduced motion, simply
+ * see the finished page.
+ */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes glow {
+  50% {
+    opacity: 0.55;
+    transform: scale(1.12);
+  }
+}
+@keyframes sway {
+  50% {
+    transform: rotate(1.5deg);
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .page-enter {
+    animation: fade 0.35s ease-out backwards;
+  }
+  .rise {
+    animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 110ms);
+  }
+  .draw :is(path, line, circle, ellipse) {
+    stroke-dasharray: 1;
+    animation: draw 2.4s ease-in-out backwards;
+    animation-delay: calc(var(--i, 0) * 180ms + 250ms);
+  }
+  .glow {
+    animation: glow 9s ease-in-out infinite;
+  }
+  .sway {
+    transform-box: fill-box;
+    transform-origin: 50% 0;
+    animation: sway 7s ease-in-out infinite;
+  }
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: rise linear backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+  }
+}
+
+/* An underline that grows under menu and footer links. */
+.link-grow {
+  background: linear-gradient(currentColor, currentColor) 0 calc(50% + 0.85em) / 0 1px no-repeat;
+  transition:
+    background-size 0.25s ease,
+    color 0.2s ease;
+}
+.link-grow:hover,
+.link-grow:focus-visible,
+.link-grow[aria-current="page"] {
+  background-size: 100% 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

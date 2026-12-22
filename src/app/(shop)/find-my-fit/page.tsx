@@ -10,12 +10,12 @@ export const metadata: Metadata = {
 
 export default function FindMyFitPage() {
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-8">
-      <h1 className="text-3xl font-semibold tracking-tight">Find my fit</h1>
+    <main className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
+      <h1 className="text-4xl sm:text-5xl">Find my fit</h1>
       <p className="mt-2 text-muted">
         Enter your measurements once. The Collection then shows which ready sizes fit you.
       </p>
-      <p className="mt-4 rounded-lg border border-border bg-surface p-3 text-sm">
+      <p className="mt-4 rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-3 text-sm">
         <strong>Your measurements stay on this device.</strong> They are saved in this browser only and are never sent
         to Huza. Clear them at any time below.
       </p>

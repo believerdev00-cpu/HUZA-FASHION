@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: PageProps<"/collection/[slug]
 // <Suspense> so the shared page shell can be served instantly.
 export default function OutfitPage({ params }: PageProps<"/collection/[slug]">) {
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-6">
+    <main className="container-page py-10 sm:py-14">
       <Link href="/collection" className="text-sm text-muted hover:text-foreground">
         ← Collection
       </Link>
@@ -55,7 +55,7 @@ async function OutfitDetails({ params }: { params: Params }) {
       </div>
 
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight">{outfit.name}</h1>
+        <h1 className="text-4xl sm:text-5xl">{outfit.name}</h1>
         <p className="mt-2 text-xl">{formatRwf(outfit.priceRwf)}</p>
         <p className="mt-4 text-muted">{outfit.description}</p>
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">

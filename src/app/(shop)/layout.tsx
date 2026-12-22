@@ -2,50 +2,77 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { getShopInfo } from "@/lib/collection/catalog";
 import { ContactList } from "@/components/contact-list";
-
-const NAV = [
-  { href: "/collection", label: "Collection" },
-  { href: "/find-my-fit", label: "Find my fit" },
-  { href: "/custom-order", label: "Custom order" },
-  { href: "/track", label: "Track order" },
-] as const;
+import { NAV } from "@/components/site-links";
+import { DesktopLinks, DesktopNav, MobileMenu, MobileNav } from "@/components/site-nav";
 
 export default function ShopLayout({ children }: LayoutProps<"/">) {
   return (
-    <>
-      <header className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3">
-          <Link href="/" className="text-lg font-semibold tracking-tight">
-            Huza Fashion
-          </Link>
-          <nav aria-label="Main" className="-mx-2 flex gap-1 text-sm">
-            {NAV.map((item) => (
-              <Link key={item.href} href={item.href} className="rounded-md px-2 py-1.5 text-muted hover:text-foreground">
-                {item.label}
-              </Link>
-            ))}
-          </nav>
+    <div data-shop className="flex flex-1 flex-col">
+      <a href="#main" className="sr-only z-50 rounded-full bg-gold px-4 py-2 text-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-40 bg-ink text-sand shadow-[0_1px_0_rgb(255_255_255/0.06)]">
+        <div className="container-page relative flex min-h-16 items-center justify-between gap-6">
+          <Wordmark />
+          <Suspense fallback={<DesktopLinks />}>
+            <DesktopNav />
+          </Suspense>
+          <Suspense fallback={<MobileMenu />}>
+            <MobileNav />
+          </Suspense>
         </div>
       </header>
-      <div className="flex flex-1 flex-col">{children}</div>
-      <footer className="mt-16 border-t border-border bg-surface">
-        <Suspense fallback={<div className="h-32" />}>
-          <FooterContent />
-        </Suspense>
+      <div id="main" className="flex flex-1 flex-col">
+        {children}
+      </div>
+      <footer className="mt-20 bg-ink text-sand">
+        <div className="container-page grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1.2fr]">
+          <div className="max-w-sm">
+            <Wordmark />
+            <p className="mt-4 text-sm leading-relaxed text-sand/80">
+              Outfits designed and sewn for women, men and children. No account needed: we keep your details only until your order is
+              delivered.
+            </p>
+          </div>
+          <nav aria-label="Footer">
+            <p className="eyebrow text-gold">Explore</p>
+            <ul className="mt-4 grid gap-1 text-sm">
+              {NAV.map((item) => (
+                <li key={item.href}>
+                  <Link href={item.href} className="link-grow tap text-sand/90 hover:text-white">
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="text-sm">
+            <p className="eyebrow text-gold">Contact</p>
+            <div className="mt-4">
+              <Suspense fallback={<div className="h-24" />}>
+                <FooterContact />
+              </Suspense>
+            </div>
+          </div>
+        </div>
+        <div className="border-t border-white/10">
+          <p className="container-page py-5 text-xs text-sand/60">© {"Huza Fashion"} · Made with care in Kigali</p>
+        </div>
       </footer>
-    </>
+    </div>
   );
 }
 
-async function FooterContent() {
-  const shop = await getShopInfo();
+function Wordmark() {
   return (
-    <div className="mx-auto grid max-w-5xl gap-6 px-4 py-8 text-sm sm:grid-cols-2">
-      <div>
-        <p className="font-semibold">{shop.businessName}</p>
-        <p className="mt-1 text-muted">No account needed. We keep your details only until your order is delivered.</p>
-      </div>
-      <ContactList shop={shop} />
-    </div>
+    <Link href="/" className="group flex items-baseline gap-2 text-white" aria-label="Huza Fashion, home">
+      <span className="font-display text-3xl font-semibold leading-none tracking-wide">Huza</span>
+      <span className="eyebrow text-[0.62rem] text-gold transition-colors group-hover:text-white">Fashion</span>
+    </Link>
   );
+}
+
+async function FooterContact() {
+  const shop = await getShopInfo();
+  return <ContactList shop={shop} dark />;
 }

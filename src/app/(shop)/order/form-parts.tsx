@@ -64,7 +64,7 @@ export function SubmitButton({ children, pendingText, disabled }: { children: Re
     <button
       type="submit"
       disabled={pending || disabled}
-      className="w-full rounded-md bg-brand px-5 py-3 font-medium text-brand-foreground disabled:opacity-60"
+      className="w-full btn-primary disabled:opacity-60"
     >
       {pending ? pendingText : children}
     </button>
@@ -139,7 +139,7 @@ export function ContactFields({
 
 export function OrdersClosed() {
   return (
-    <div className="mt-6 rounded-lg border border-border bg-surface p-6">
+    <div className="mt-6 rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-6">
       <p className="font-medium">Online ordering is not open yet.</p>
       <p className="mt-2 text-sm text-muted">
         You can still order by WhatsApp or phone: see the contact details below. <Link href="/collection" className="underline underline-offset-4">Back to the collection</Link>
