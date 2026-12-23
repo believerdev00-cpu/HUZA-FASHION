@@ -48,7 +48,7 @@ async function Orders({ searchParams }: PageProps<"/admin/orders">) {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">{stage ? STAGE_TEXT[stage].label : "Orders"}</h1>
+      <h1 className="font-semibold">{stage ? STAGE_TEXT[stage].label : "Orders"}</h1>
       {stage && <p className="mt-1 text-muted">{STAGE_TEXT[stage].hint}</p>}
 
       <nav aria-label="Filter by order type" className="mt-4 flex flex-wrap gap-2">
@@ -74,7 +74,7 @@ async function Orders({ searchParams }: PageProps<"/admin/orders">) {
       </nav>
 
       {orders.length === 0 ? (
-        <p className="mt-8 rounded-lg border border-border bg-surface p-6 text-center text-muted">No orders here.</p>
+        <p className="mt-8 rounded-2xl border border-border bg-surface shadow-card p-6 text-center text-muted">No orders here.</p>
       ) : (
         <ul className="mt-6 grid gap-3">
           {orders.map((o) => (

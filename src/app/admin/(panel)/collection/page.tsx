@@ -37,7 +37,7 @@ async function Collection({ searchParams }: PageProps<"/admin/collection">) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Collection</h1>
+        <h1 className="font-semibold">Collection</h1>
         <div className="flex flex-wrap gap-2">
           <Link href="/admin/collection/templates" className="rounded-md border border-border px-4 py-3 text-sm font-medium">
             Templates &amp; occasions
@@ -63,14 +63,14 @@ async function Collection({ searchParams }: PageProps<"/admin/collection">) {
       </nav>
 
       {outfits.length === 0 ? (
-        <p className="mt-6 rounded-lg border border-border bg-surface p-6 text-center text-muted">
+        <p className="mt-6 rounded-2xl border border-border bg-surface shadow-card p-6 text-center text-muted">
           {total === 0 ? "No outfits yet. Add the first one." : "No outfits here."}
         </p>
       ) : (
         <ul className="mt-6 grid gap-3">
           {outfits.map((o) => (
             <li key={o.id}>
-              <Link href={`/admin/collection/${o.id}`} className="flex gap-3 rounded-lg border border-border bg-surface p-3 hover:border-brand">
+              <Link href={`/admin/collection/${o.id}`} className="flex gap-3 rounded-2xl border border-border bg-surface shadow-card p-3 hover:border-brand">
                 <Thumb photo={o.photo} name={o.name} />
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">

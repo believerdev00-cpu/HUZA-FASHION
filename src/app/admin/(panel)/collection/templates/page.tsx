@@ -31,7 +31,7 @@ async function Templates() {
       <Link href="/admin/collection" className="text-sm text-muted">
         ← Collection
       </Link>
-      <h1 className="mt-2 text-2xl font-semibold">Templates &amp; occasions</h1>
+      <h1 className="mt-2 font-semibold">Templates &amp; occasions</h1>
 
       <section aria-labelledby="templates" className="mt-6">
         <h2 id="templates" className="text-lg font-semibold">
@@ -43,7 +43,7 @@ async function Templates() {
         </p>
         <ul className="mt-4 grid gap-3">
           {current.map((t) => (
-            <li key={t.id} className="rounded-lg border border-border bg-surface p-4">
+            <li key={t.id} className="rounded-2xl border border-border bg-surface shadow-card p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold">
@@ -71,7 +71,7 @@ async function Templates() {
           ))}
         </ul>
         {old.length > 0 && (
-          <details className="mt-3 rounded-lg border border-border bg-surface p-4">
+          <details className="mt-3 rounded-2xl border border-border bg-surface shadow-card p-4">
             <summary className="cursor-pointer font-medium">Older versions ({old.length})</summary>
             <ul className="mt-2 grid gap-2 text-sm">
               {old.map((t) => (
@@ -90,7 +90,7 @@ async function Templates() {
             </ul>
           </details>
         )}
-        <div className="mt-4 rounded-lg border border-border bg-surface p-4">
+        <div className="mt-4 rounded-2xl border border-border bg-surface shadow-card p-4">
           <h3 className="mb-3 font-semibold">Add a template</h3>
           <TemplateForm />
         </div>
@@ -103,7 +103,7 @@ async function Templates() {
         <p className="mt-1 text-muted">Clients can filter the Collection by occasion. Deleting one only removes the tag from its outfits.</p>
         <ul className="mt-4 grid gap-3">
           {occasions.map((o) => (
-            <li key={o.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border bg-surface p-3">
+            <li key={o.id} className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-border bg-surface shadow-card p-3">
               <div className="grid gap-1">
                 <OccasionForm occasion={{ id: o.id, name: o.name }} />
                 <span className="text-sm text-muted">
@@ -116,7 +116,7 @@ async function Templates() {
             </li>
           ))}
         </ul>
-        <div className="mt-4 rounded-lg border border-border bg-surface p-4">
+        <div className="mt-4 rounded-2xl border border-border bg-surface shadow-card p-4">
           <h3 className="mb-2 font-semibold">Add an occasion</h3>
           <OccasionForm />
         </div>

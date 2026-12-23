@@ -25,10 +25,10 @@ async function NewOutfit() {
       <Link href="/admin/collection" className="text-sm text-muted">
         ← Collection
       </Link>
-      <h1 className="mt-2 text-2xl font-semibold">Add outfit</h1>
+      <h1 className="mt-2 font-semibold">Add outfit</h1>
       <p className="mt-1 text-muted">It starts as a draft: clients see it only after you add photos and sizes and publish it.</p>
       {options.templates.length === 0 ? (
-        <p className="mt-6 rounded-lg border border-border bg-surface p-6">
+        <p className="mt-6 rounded-2xl border border-border bg-surface shadow-card p-6">
           First add a measurement template (e.g. Dress) in{" "}
           <Link href="/admin/collection/templates" className="underline underline-offset-4">
             Templates &amp; occasions
@@ -36,7 +36,7 @@ async function NewOutfit() {
           .
         </p>
       ) : (
-        <div className="mt-6 rounded-lg border border-border bg-surface p-4">
+        <div className="mt-6 rounded-2xl border border-border bg-surface shadow-card p-4">
           <OutfitForm options={options} />
         </div>
       )}

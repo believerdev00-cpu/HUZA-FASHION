@@ -15,7 +15,7 @@ export function StatusBadge({ status }: { status: OutfitStatusKey }) {
 
 export function Thumb({ photo, name, size = "size-20" }: { photo: { url: string | null; alt: string } | null; name: string; size?: string }) {
   return (
-    <div className={`${size} shrink-0 overflow-hidden rounded-md bg-border/60`}>
+    <div className={`${size} ${size.includes("rounded") ? "" : "rounded-md"} shrink-0 overflow-hidden bg-border/60`}>
       {photo?.url ? (
         // eslint-disable-next-line @next/next/no-img-element -- small admin thumbnail
         <img src={photo.url} alt={photo.alt} className="size-full object-cover" loading="lazy" />

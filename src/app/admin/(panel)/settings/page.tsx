@@ -21,7 +21,7 @@ export default function SettingsPage() {
   );
 }
 
-const box = "mt-6 rounded-lg border border-border bg-surface p-4";
+const box = "mt-6 rounded-2xl border border-border bg-surface shadow-card p-4";
 
 async function Settings() {
   await connection();
@@ -30,7 +30,7 @@ async function Settings() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Settings</h1>
+      <h1 className="font-semibold">Settings</h1>
 
       {/* ── Online orders ── */}
       <section aria-labelledby="orders" className={box + (s.ordersOpen ? " border-green-300" : "")}>

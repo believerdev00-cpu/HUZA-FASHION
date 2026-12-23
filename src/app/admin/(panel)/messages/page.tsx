@@ -35,14 +35,14 @@ async function Messages() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Messages</h1>
+      <h1 className="font-semibold">Messages</h1>
       <p className="mt-1 text-muted">
         Sent from the Contact page. Each message is deleted {settings.personalDataRetentionDays} days after it arrived, answered or not.
       </p>
 
       <h2 className="mt-8 text-lg font-semibold">New ({fresh.length})</h2>
       {fresh.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-border bg-surface p-6 text-center text-muted">No new messages.</p>
+        <p className="mt-3 rounded-2xl border border-border bg-surface shadow-card p-6 text-center text-muted">No new messages.</p>
       ) : (
         <ul className="mt-3 grid gap-3">
           {fresh.map((m) => (
