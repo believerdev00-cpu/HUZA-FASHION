@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OG_BASE, SITE_NAME } from "@/lib/share";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -15,7 +16,13 @@ export async function generateMetadata({ params }: PageProps<"/collection/[slug]
   return {
     title: outfit.name,
     description: outfit.description,
-    openGraph: outfit.photos[0] ? { images: [{ url: outfit.photos[0].url, alt: outfit.photos[0].alt }] } : undefined,
+    // The outfit's own photo when shared; without one, the Collection's branded card.
+    openGraph: {
+      ...OG_BASE,
+      title: `${outfit.name} · ${SITE_NAME}`,
+      description: outfit.description,
+      ...(outfit.photos[0] ? { images: [{ url: outfit.photos[0].url, alt: outfit.photos[0].alt }] } : {}),
+    },
   };
 }
 

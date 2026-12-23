@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Inter } from "next/font/google";
+import { OG_BASE, SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/share";
 import "./globals.css";
 
 // Self-hosted by next/font: the files are served from this site, so visitors'
@@ -8,8 +9,12 @@ const display = Cormorant_Garamond({ subsets: ["latin"], weight: ["500", "600"],
 const sans = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Huza Fashion", template: "%s · Huza Fashion" },
-  description: "Outfits from the Huza Collection, and custom designs made from your photo.",
+  metadataBase: siteUrl(),
+  applicationName: SITE_NAME,
+  title: { default: `${SITE_NAME} · Outfits sewn in Kigali`, template: "%s · HUZA FASHION" },
+  description: SITE_DESCRIPTION,
+  openGraph: { ...OG_BASE, title: SITE_NAME, description: SITE_DESCRIPTION },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {
