@@ -45,3 +45,26 @@ export function cleanMapLink(input: string): string | null {
   url.hash = "";
   return url.toString();
 }
+
+/**
+ * A small map to show in the page (Google's keyless, free embed) for a saved
+ * map link that carries the pin's coordinates; null for share links without
+ * them (those still work as the "Open in Google Maps" link).
+ */
+export function mapEmbedUrl(mapUrl: string | null | undefined): string | null {
+  if (!mapUrl) return null;
+  let url: URL;
+  try {
+    url = new URL(mapUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || !/^(www\.)?google\.[a-z.]{2,6}$/.test(url.hostname)) return null;
+  const q = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
+  const m = new RegExp(String.raw`^${COORD}\s*,\s*${LNG}$`).exec(q);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return `https://www.google.com/maps?q=${lat},${lng}&z=16&output=embed`;
+}

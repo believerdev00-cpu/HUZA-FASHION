@@ -17,7 +17,7 @@ import { transitionProblem, type StatusOrder } from "@/lib/orders/status";
 import { createTwoFactorPass, decryptSecret, encryptSecret, isTwoFactorPass, matchingStep, toBase32, totpAt } from "@/lib/auth/two-factor";
 import { STAGES } from "@/lib/orders/stage";
 import { validateContact } from "@/lib/contact/messages";
-import { cleanMapLink } from "@/lib/contact/map-link";
+import { cleanMapLink, mapEmbedUrl } from "@/lib/contact/map-link";
 import { clientUpdateLink, clientUpdateText } from "@/lib/orders/client-update";
 import { isOpenAt, kigaliMinuteOfWeek, parseOpeningHours } from "@/lib/contact/hours";
 
@@ -546,5 +546,19 @@ describe("WhatsApp update links (free, sent by the admin)", () => {
   });
   it("opens WhatsApp to the client with the text", () => {
     assert.equal(clientUpdateLink("+250 788 123 456", "Hi & bye"), "https://wa.me/250788123456?text=Hi%20%26%20bye");
+  });
+});
+
+describe("footer map (free Google embed from the saved pin)", () => {
+  it("turns the saved pin into an embed of the same spot", () => {
+    const saved = "https://www.google.com/maps/search/?api=1&query=-1.9453472,30.1265507";
+    assert.equal(mapEmbedUrl(saved), "https://www.google.com/maps?q=-1.9453472,30.1265507&z=16&output=embed");
+  });
+  it("shows no map for empty, short-share or non-Google links", () => {
+    assert.equal(mapEmbedUrl(null), null);
+    assert.equal(mapEmbedUrl(""), null);
+    assert.equal(mapEmbedUrl("https://maps.app.goo.gl/abc123"), null);
+    assert.equal(mapEmbedUrl("https://evil.example/maps?q=1,2"), null);
+    assert.equal(mapEmbedUrl("http://www.google.com/maps?q=1,2"), null);
   });
 });
