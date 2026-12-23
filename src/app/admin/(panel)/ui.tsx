@@ -26,6 +26,9 @@ const PATHS: Record<string, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
   gear: <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />,
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  spark: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" />,
+  external: <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />,
   shirt: <path d="M8 3 3 6l2 5 3-1v11h8V10l3 1 2-5-5-3a4 4 0 0 1-8 0z" />,
 };
 
@@ -56,7 +59,7 @@ export const STAGE_ICON: Record<Stage, IconName> = {
 };
 
 /** Stages that need someone at Huza to act (shown in the brand colour). */
-const ACTION_STAGES: Stage[] = ["new", "needs_price", "check_payment", "to_prepare", "to_sew", "ready", "refund_due"];
+export const ACTION_STAGES: Stage[] = ["new", "needs_price", "check_payment", "to_prepare", "to_sew", "ready", "refund_due"];
 
 export function StageBadge({ stage }: { stage: Stage }) {
   const act = ACTION_STAGES.includes(stage);
@@ -87,7 +90,7 @@ export function ago(date: Date, now = Date.now()): string {
 export function OrderCardLink({ order, now }: { order: Card; now: number }) {
   return (
     <li>
-      <Link href={`/admin/orders/${order.id}`} className="grid gap-2 rounded-lg border border-border bg-surface p-4 active:bg-brand/5">
+      <Link href={`/admin/orders/${order.id}`} className="grid gap-2 rounded-2xl border border-border bg-surface p-4 shadow-card transition-colors hover:border-gold active:bg-brand/5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="flex flex-wrap items-center gap-2">
             <StageBadge stage={order.stage} />
