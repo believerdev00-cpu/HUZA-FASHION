@@ -137,7 +137,7 @@
  */
 @keyframes rise {
   from {
-    opacity: 0;
+    opacity: 0.01; /* not 0: browsers then count the text as shown at once */
     transform: translateY(1.25rem);
   }
 }
@@ -178,9 +178,8 @@
   .glow {
     animation: glow 9s ease-in-out infinite;
   }
-  .sway {
-    transform-box: fill-box;
-    transform-origin: 50% 0;
+  .sway-layer {
+    transform-origin: 50% 5.5%; /* the hanger's hook */
     animation: sway 7s ease-in-out infinite;
   }
   @supports (animation-timeline: view()) {

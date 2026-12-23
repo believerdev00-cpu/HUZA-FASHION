@@ -65,8 +65,8 @@ async function Dashboard() {
     <div className="grid gap-8">
       {/* Welcome band */}
       <section className="rise relative overflow-hidden rounded-3xl bg-ink px-6 py-7 text-white shadow-card sm:px-8 sm:py-9">
-        <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-brand/40 blur-3xl" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 left-1/3 size-64 rounded-full bg-gold/20 blur-3xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-20 size-[26rem] rounded-full bg-[radial-gradient(closest-side,rgb(163_64_28/0.55),transparent)]" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 left-1/3 size-96 rounded-full bg-[radial-gradient(closest-side,rgb(209_169_84/0.22),transparent)]" />
         <div className="relative flex flex-wrap items-end justify-between gap-6">
           <div>
             <p className="text-xs font-semibold tracking-[0.25em] text-gold uppercase">{date}</p>

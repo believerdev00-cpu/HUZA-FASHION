@@ -7,7 +7,7 @@ import type { CSSProperties, ReactNode } from "react";
 export function InfoHero({ eyebrow, title, intro }: { eyebrow: string; title: ReactNode; intro: string }) {
   return (
     <section className="relative overflow-hidden bg-ink text-sand">
-      <div aria-hidden="true" className="glow absolute -top-24 right-[-10%] size-96 rounded-full bg-brand/30 blur-3xl" />
+      <div aria-hidden="true" className="glow absolute -top-24 right-[-10%] size-96 rounded-full bg-[radial-gradient(closest-side,rgb(163_64_28/0.42),transparent)]" />
       <div className="container-page relative py-14 sm:py-20">
         <p className="eyebrow rise text-gold" style={{ "--i": 0 } as CSSProperties}>
           {eyebrow}
