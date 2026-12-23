@@ -103,6 +103,8 @@ function Wordmark() {
 
 /** Help links: the shop's own pages only. */
 const HELP = [
+  { href: "/payments", label: "How payment works" },
+  { href: "/returns", label: "Returns & refunds" },
   { href: "/track", label: "Track your order" },
   { href: "/find-my-fit", label: "Find my fit" },
   { href: "/custom-order", label: "Custom order" },
