@@ -141,6 +141,13 @@
     transform: translateY(1.25rem);
   }
 }
+/* Scroll-in cards start fully transparent (they are never the first thing seen). */
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+}
 @keyframes fade {
   from {
     opacity: 0;
@@ -184,7 +191,7 @@
   }
   @supports (animation-timeline: view()) {
     .reveal {
-      animation: rise linear backwards;
+      animation: reveal-in linear backwards;
       animation-timeline: view();
       animation-range: entry 0% entry 55%;
     }

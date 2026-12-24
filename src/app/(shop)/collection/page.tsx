@@ -1,11 +1,17 @@
 import type { Metadata } from "next";
+import { pageShare } from "@/lib/share";
 import { Suspense } from "react";
 import { getCollection, getShopInfo } from "@/lib/collection/catalog";
 import { CollectionBrowser } from "./collection-browser";
 
 export const metadata: Metadata = {
   title: "Collection",
-  description: "Outfits from the Huza Collection, in a ready size or sewn in your measurements.",
+  description:
+    "Outfits from the Huza Collection, in a ready size or sewn in your measurements.",
+  ...pageShare(
+    "Collection",
+    "Outfits from the Huza Collection, in a ready size or sewn in your measurements.",
+  ),
 };
 
 export default function CollectionPage() {

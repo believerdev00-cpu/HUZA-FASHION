@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageShare } from "@/lib/share";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { getShopInfo, type ShopInfo } from "@/lib/collection/catalog";
@@ -12,6 +13,10 @@ export const metadata: Metadata = {
   title: "Contact",
   description:
     "Talk to Huza Fashion in Kigali: WhatsApp, call, email, or send us a message.",
+  ...pageShare(
+    "Contact",
+    "Talk to Huza Fashion in Kigali: WhatsApp, call, email, or send us a message.",
+  ),
 };
 
 const topics = Object.entries(TOPICS).map(([value, label]) => ({
