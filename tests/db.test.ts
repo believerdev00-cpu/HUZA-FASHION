@@ -614,6 +614,64 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.equal(await m.db().order.count(), 3);
     });
 
+    it("rejected receipt: the client sends a new one on the same order; the old one stays rejected", async () => {
+      const db = m.db();
+      const { listOrders } = await import("@/lib/orders/admin-queries");
+      const { cancelOrder } = await import("@/lib/orders/stock");
+      let n = 0;
+      const storeReceipt = async (_s: string, orderId: string) => ({ path: `receipts/${orderId}/r${n++}.webp`, type: "image/webp" as const });
+      await db.settings.update({ where: { id: 1 }, data: { bankName: "Equity Bank", bankAccountNumber: "4012113520108", bankAccountName: "Test Owner" } });
+      await makeSet("M", 3);
+      const placed = await o.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "BANK_TRANSFER" });
+      const payState = async () => (await listOrders()).find((x) => x.id === placed.orderId)?.payment;
+      assert.equal(await payState(), "unpaid");
+
+      const first = await o.submitMomoPayment(placed.orderId, "", new Date(), { receiptStagingPath: `incoming/${crypto.randomUUID()}`, storeReceipt });
+      assert.equal(await payState(), "pending");
+      await o.rejectPayment(first.id, "wrong_amount", staff, "We received 1,000 RWF only.");
+      assert.equal(await payState(), "rejected");
+      const view = await o.getTrackingView(placed.orderId);
+      assert.match(view?.lastRejected?.note ?? "", /We received 1,000 RWF only\./);
+      assert.ok(view?.nextDue, "the client is asked to pay again");
+      // A rejected payment can never be approved afterwards.
+      await assert.rejects(o.verifyPayment(first.id, staff, new Date(), { amountReceivedRwf: 42000, reference: "BK123456" }), { code: "already_processed" });
+
+      const second = await o.submitMomoPayment(placed.orderId, "", new Date(), { receiptStagingPath: `incoming/${crypto.randomUUID()}`, storeReceipt });
+      assert.equal(await db.order.count(), 1, "no new order");
+      const rows = await db.payment.findMany({ where: { orderId: placed.orderId }, orderBy: { createdAt: "asc" } });
+      assert.deepEqual(rows.map((r) => [r.status, r.receiptPath]), [["FAILED", "receipts/" + placed.orderId + "/r0.webp"], ["PENDING", "receipts/" + placed.orderId + "/r1.webp"]]);
+      assert.equal((await db.order.findUniqueOrThrow({ where: { id: placed.orderId } })).amountPaidRwf, 0);
+      assert.equal((await o.getTrackingView(placed.orderId))?.lastRejected, null, "the old message is hidden once a new proof is sent");
+
+      // Cancelling keeps every payment record; the pending one is not counted.
+      await cancelOrder(placed.orderId, "STAFF", { staffId: staff.id });
+      const after = await db.payment.findMany({ where: { orderId: placed.orderId }, orderBy: { createdAt: "asc" } });
+      assert.equal(after.length, 2);
+      assert.equal(after[0]!.status, "FAILED");
+      assert.equal(after[1]!.id, second.id);
+      assert.equal((await db.order.findUniqueOrThrow({ where: { id: placed.orderId } })).amountPaidRwf, 0);
+    });
+
+    it("delivery: only active zones, the fee is added to the total, the address is required", async () => {
+      const db = m.db();
+      await makeSet("M", 3);
+      const off = await db.deliveryZone.create({ data: { name: "Switched off", feeRwf: 500, active: false } });
+      await assert.rejects(
+        o.placeOrder({ ...contact(), zoneId: off.id, type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "CASH_ON_DELIVERY" }),
+        { code: "no_zone" },
+      );
+      await assert.rejects(
+        o.placeOrder({ ...contact(), address: " ab ", type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "CASH_ON_DELIVERY" }),
+        (e: { fieldErrors: Record<string, string> }) => "address" in e.fieldErrors,
+      );
+      const placed = await o.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "CASH_ON_DELIVERY" });
+      const order = await db.order.findUniqueOrThrow({ where: { id: placed.orderId } });
+      assert.deepEqual([order.subtotalRwf, order.deliveryFeeRwf, order.totalRwf], [40000, 2000, 42000]);
+      // A later fee change does not touch orders already placed.
+      await db.deliveryZone.update({ where: { id: zoneId }, data: { feeRwf: 9000 } });
+      assert.equal((await db.order.findUniqueOrThrow({ where: { id: placed.orderId } })).totalRwf, 42000);
+    });
+
     it("custom design: quote, accept, then deposit", async () => {
       const placed = await o.placeOrder(
         { ...contact(), type: "CUSTOM_DESIGN", description: "A long green kitenge dress", photoPaths: ["incoming/00000000-0000-4000-8000-000000000000"] },
