@@ -13,6 +13,7 @@ import {
   setOrdersOpen,
   setZoneActive,
   SettingsError,
+  updateExchangeDays,
   updateOrderRules,
   updatePayments,
   updateShopDetails,
@@ -72,6 +73,16 @@ export async function orderRulesAction(_prev: ActionResult, fd: FormData): Promi
   return run(async (admin) => {
     await updateOrderRules(Object.fromEntries(RULE_KEYS.map((k) => [k, str(fd, k).replace(",", ".")])), admin);
     return "Saved. New orders use these rules; orders already placed keep theirs.";
+  });
+}
+
+export async function exchangeDaysAction(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async (admin) => {
+    const { changed, days } = await updateExchangeDays({ exchangeDays: str(fd, "exchangeDays") }, admin);
+    const label = `${days} day${days === 1 ? "" : "s"}`;
+    return changed
+      ? `Saved: ${label}. The Returns page shows it now. Orders already delivered keep the period they were delivered with.`
+      : `No change: the exchange period is already ${label}.`;
   });
 }
 

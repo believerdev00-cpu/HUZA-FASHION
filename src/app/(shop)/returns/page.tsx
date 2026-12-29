@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { pageShare } from "@/lib/share";
+import { Suspense } from "react";
+import { getShopInfo } from "@/lib/collection/catalog";
+import { daysLabel } from "@/lib/orders/exchange";
 import { InfoFooter, InfoHero, InfoSection } from "@/components/info-page";
 
 export const metadata: Metadata = {
@@ -25,21 +28,9 @@ export default function ReturnsPage() {
         intro="Clear rules, so you know what to expect before you order."
       />
       <div className="container-page grid gap-6 py-12 sm:py-16">
-        <InfoSection n={1} title="Ready-made: size exchange">
-          <p>
-            If a ready-made outfit does not fit, you can{" "}
-            <strong>exchange it for another size</strong> of the same outfit, if
-            that size is in stock.
-          </p>
-          <p>
-            Contact us <strong>within a few days of delivery</strong>. The
-            outfit must be <strong>unworn and with its tags</strong>.
-          </p>
-          <p>
-            Ready-made outfits are <strong>exchanged, not refunded</strong>. Not
-            sure of your size? Use Find my fit before you order.
-          </p>
-        </InfoSection>
+        <Suspense fallback={<div className="card h-56" />}>
+          <ExchangeSection />
+        </Suspense>
 
         <InfoSection n={2} title="Made to measure and custom designs">
           <p>
@@ -72,5 +63,28 @@ export default function ReturnsPage() {
         <InfoFooter />
       </div>
     </main>
+  );
+}
+
+/** The exchange period is set by the admin (Settings → Size exchanges). */
+async function ExchangeSection() {
+  const { exchangeDays } = await getShopInfo();
+  const when = exchangeDays == null ? "a few days of delivery" : `${daysLabel(exchangeDays)} of delivery`;
+  return (
+    <InfoSection n={1} title="Ready-made: size exchange">
+      <p>
+        If a ready-made outfit does not fit, you can{" "}
+        <strong>exchange it for another size</strong> of the same outfit, if
+        that size is in stock.
+      </p>
+      <p>
+        Contact us <strong>within {when}</strong>. The
+        outfit must be <strong>unworn and with its tags</strong>.
+      </p>
+      <p>
+        Ready-made outfits are <strong>exchanged, not refunded</strong>. Not
+        sure of your size? Use Find my fit before you order.
+      </p>
+    </InfoSection>
   );
 }

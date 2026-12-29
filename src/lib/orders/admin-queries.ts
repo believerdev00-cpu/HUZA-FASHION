@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { balanceRwf, depositAmount, nextPaymentDue } from "@/lib/orders/money";
 import { orderStage, type Stage, isOpenStage } from "@/lib/orders/stage";
+import { exchangeWindow } from "@/lib/orders/exchange";
 import { OrderStatus, OrderType, PaymentMethod, PaymentStatus, type AuditAction, type CancelReason } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -127,6 +128,8 @@ export async function getOrder(orderId: string) {
       quoteNote: true,
       cancelReason: true,
       personalDataDeletedAt: true,
+      deliveredAt: true,
+      exchangeDays: true,
       assignedTo: { select: { id: true, name: true, phone: true } },
       items: { select: { outfitName: true, setLabel: true, fabric: true, measurements: { select: { values: true } } } },
     },
@@ -221,6 +224,9 @@ export async function getOrder(orderId: string) {
       by: h.staff?.name ?? null,
     })),
     cancelReason: order.cancelReason as CancelReason | null,
+    deliveredAt: order.deliveredAt,
+    /** Ready-made size exchange: still possible, ended, or not fixed at delivery. */
+    exchange: exchangeWindow(order),
   };
 }
 

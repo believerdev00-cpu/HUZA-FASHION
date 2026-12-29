@@ -5,6 +5,7 @@ import { db, type Tx } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { normalizePhone } from "@/lib/phone";
 import { isMomoConfigured, readyMadeMethods } from "@/lib/orders/place";
+import { EXCHANGE_DAYS_MAX, EXCHANGE_DAYS_MIN } from "@/lib/orders/exchange";
 import type { PaymentMethod } from "@/generated/prisma/enums";
 
 // SETTINGS (admin only; callers check the login with requireAdmin). Every
@@ -137,6 +138,31 @@ export async function updateOrderRules(input: Record<string, string>, admin: Adm
       .map((k) => `${RULE_LABELS[k]} ${before[k]} → ${parsed.data[k]}`);
     await tx.settings.update({ where: { id: 1 }, data: parsed.data });
     await log(tx, admin, "SETTINGS_CHANGED", `Order rules changed${changes.length ? ` (${changes.join("; ")})` : ""}`);
+  });
+}
+
+// ─── Exchange period (ready-made size exchanges) ────────────────────────
+
+const exchangeSchema = z.object({
+  exchangeDays: int(EXCHANGE_DAYS_MIN, EXCHANGE_DAYS_MAX, "number of days for exchanges"),
+});
+
+/**
+ * Sets the days a client has, after delivery, to ask for a size exchange.
+ * Applies to orders delivered from now on: each delivered order keeps the
+ * number it was delivered with (src/lib/orders/exchange.ts).
+ */
+export async function updateExchangeDays(input: Record<string, string>, admin: Admin): Promise<{ changed: boolean; days: number }> {
+  const parsed = exchangeSchema.safeParse(input);
+  if (!parsed.success) fail(parsed);
+  const days = parsed.data.exchangeDays;
+  await getSettings();
+  return db().$transaction(async (tx) => {
+    const before = await tx.settings.findUniqueOrThrow({ where: { id: 1 }, select: { exchangeDays: true } });
+    if (before.exchangeDays === days) return { changed: false, days };
+    await tx.settings.update({ where: { id: 1 }, data: { exchangeDays: days } });
+    await log(tx, admin, "SETTINGS_CHANGED", `Exchange period changed (${before.exchangeDays == null ? "not set" : `${before.exchangeDays} days`} → ${days} days)`);
+    return { changed: true, days };
   });
 }
 

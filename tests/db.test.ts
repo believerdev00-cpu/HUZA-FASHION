@@ -540,6 +540,48 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.equal(detail?.assignedTo?.name, "Jean Rider");
     });
 
+    it("exchange period: copied onto ready-made orders at delivery; later changes don't touch them", async () => {
+      const deliver = async (orderId: string) => {
+        await s.assignDelivery(orderId, rider.id, admin);
+        await s.changeStatus(orderId, "ON_THE_WAY", admin);
+        await s.recordCashPayment(orderId, admin);
+        await s.changeStatus(orderId, "DELIVERED", admin);
+      };
+      const readyMade = async (label: string) => {
+        await makeSet(label, 1);
+        const r = await s.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: label, paymentMethod: "CASH_ON_DELIVERY" });
+        await s.confirmCashOrder(r.orderId, admin);
+        await s.changeStatus(r.orderId, "READY", admin);
+        return r.orderId;
+      };
+      // Delivered before any number was set: nothing invented.
+      const early = await readyMade("E1");
+      await deliver(early);
+      assert.equal((await orderRow(early)).exchangeDays, null);
+      assert.equal((await s.getOrder(early))?.exchange?.kind, "not_set");
+
+      await m.db().settings.update({ where: { id: 1 }, data: { exchangeDays: 14 } });
+      const a = await readyMade("E2");
+      await deliver(a);
+      assert.equal((await orderRow(a)).exchangeDays, 14);
+
+      // A shorter policy later: the delivered order keeps its 14 days.
+      await m.db().settings.update({ where: { id: 1 }, data: { exchangeDays: 3 } });
+      assert.equal((await orderRow(a)).exchangeDays, 14);
+      const w = (await s.getOrder(a))?.exchange;
+      assert.ok(w?.kind === "known" && w.days === 14 && w.open);
+
+      // Sewn outfits are never exchanged: no period copied.
+      const sewn = await mtm();
+      await paidDeposit(sewn.orderId);
+      await s.changeStatus(sewn.orderId, "BEING_SEWN", admin);
+      await s.changeStatus(sewn.orderId, "READY", admin);
+      await deliver(sewn.orderId);
+      assert.equal((await orderRow(sewn.orderId)).exchangeDays, null);
+      assert.equal((await s.getOrder(sewn.orderId))?.exchange, null);
+      await assert.rejects(m.db().order.update({ where: { id: a }, data: { exchangeDays: 0 } }), /Order_exchangeDays_range/);
+    });
+
     it("employees: records only; switched-off ones can't take new deliveries; history kept", async () => {
       await assert.rejects(s.createEmployee({ name: "", jobTitle: "Tailor" }, admin), s.EmployeeError);
       await assert.rejects(s.createEmployee({ name: "X", jobTitle: "Tailor", phone: "12" }, admin), /valid phone/);
@@ -989,6 +1031,18 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       await st.updatePayments({ cash: false, momoNumber: "0788 000 111", momoAccountName: "Huza Ltd" }, admin);
       const s = await settings();
       assert.deepEqual([s.momoNumber, s.momoAccountName, s.enabledPaymentMethods], ["+250788000111", "Huza Ltd", []]);
+    });
+
+    it("exchange period: whole days 1–60, every change recorded, same value is no change", async () => {
+      for (const bad of ["0", "-3", "61", "2.5", "x", ""]) await assert.rejects(st.updateExchangeDays({ exchangeDays: bad }, admin), st.SettingsError, bad);
+      assert.equal((await settings()).exchangeDays, null);
+      assert.deepEqual(await st.updateExchangeDays({ exchangeDays: "7" }, admin), { changed: true, days: 7 });
+      assert.deepEqual(await st.updateExchangeDays({ exchangeDays: "7" }, admin), { changed: false, days: 7 });
+      await st.updateExchangeDays({ exchangeDays: "10" }, admin);
+      assert.equal((await settings()).exchangeDays, 10);
+      const log = await m.db().auditEvent.findMany({ where: { action: "SETTINGS_CHANGED", detail: { startsWith: "Exchange period" } }, orderBy: { createdAt: "asc" } });
+      assert.deepEqual(log.map((l) => [l.detail, l.staffId]), [["Exchange period changed (not set → 7 days)", admin.id], ["Exchange period changed (7 days → 10 days)", admin.id]]);
+      await assert.rejects(m.db().settings.update({ where: { id: 1 }, data: { exchangeDays: 61 } }), /Settings_exchangeDays_range/);
     });
 
     it("order rules are checked and the change is recorded", async () => {

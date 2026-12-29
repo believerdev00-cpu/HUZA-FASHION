@@ -5,6 +5,7 @@ import { normalizePhone } from "@/lib/phone";
 import { normalizeTrackingCode } from "@/lib/orders/tracking-code";
 import { isMomoConfigured } from "@/lib/orders/place";
 import { depositAmount, nextPaymentDue } from "@/lib/orders/money";
+import { exchangeWindow, type ExchangeWindow } from "@/lib/orders/exchange";
 import {
   AuditAction,
   CancelReason,
@@ -62,6 +63,8 @@ export type TrackingView = {
   momo: { number: string; accountName: string } | null;
   cancelled: { at: Date | null; reason: "by_huza" | "not_confirmed" | "quote_expired" | "declined" | "refused" } | null;
   timeline: { status: OrderStatus; at: Date }[];
+  /** Ready-made after delivery: the size-exchange window (src/lib/orders/exchange.ts). */
+  exchange: ExchangeWindow | null;
 };
 
 export async function getTrackingView(orderId: string): Promise<TrackingView | null> {
@@ -85,6 +88,8 @@ export async function getTrackingView(orderId: string): Promise<TrackingView | n
         quoteAcceptedAt: true,
         cancelledAt: true,
         cancelReason: true,
+        deliveredAt: true,
+        exchangeDays: true,
         items: { select: { outfitName: true, setLabel: true } },
         payments: {
           where: { kind: { not: PaymentKind.REFUND } },
@@ -156,5 +161,6 @@ export async function getTrackingView(orderId: string): Promise<TrackingView | n
           }
         : null,
     timeline,
+    exchange: exchangeWindow(order),
   };
 }

@@ -9,7 +9,8 @@ import { formatRwf } from "@/lib/format";
 import { channelsOn, emailStatus } from "@/lib/notify";
 import { ButtonForm } from "../form-bits";
 import { deleteZoneAction, ordersOpenAction, zoneActiveAction } from "./actions";
-import { PasswordForm, PaymentsForm, RulesForm, ShopForm, TestAlertForm, ZoneForm } from "./forms";
+import { EXCHANGE_DAYS_MAX, EXCHANGE_DAYS_MIN, daysLabel } from "@/lib/orders/exchange";
+import { ExchangeForm, PasswordForm, PaymentsForm, RulesForm, ShopForm, TestAlertForm, ZoneForm } from "./forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -129,6 +130,18 @@ async function Settings() {
           Order rules and privacy
         </h2>
         <RulesForm rules={s} />
+      </section>
+
+      {/* ── Exchanges ── */}
+      <section aria-labelledby="exchanges" className={box}>
+        <h2 id="exchanges" className="text-lg font-semibold">
+          Size exchanges
+        </h2>
+        <p className="mt-1 mb-3 text-sm text-muted">
+          Now: {s.exchangeDays == null ? <strong>not set</strong> : <strong>{daysLabel(s.exchangeDays)} after delivery</strong>}
+          {s.exchangeDays == null && " (the Returns page says “within a few days of delivery” until you set a number)"}.
+        </p>
+        <ExchangeForm days={s.exchangeDays} min={EXCHANGE_DAYS_MIN} max={EXCHANGE_DAYS_MAX} />
       </section>
 
       {/* ── Messages ── */}

@@ -7,6 +7,7 @@ import { formatRwf } from "@/lib/format";
 import { getTrackingView, type TrackingView } from "@/lib/orders/track";
 import { readTrackToken, TRACK_COOKIE } from "@/lib/orders/track-cookie";
 import { STATUS_LABEL } from "@/lib/orders/status";
+import { daysLabel, type ExchangeWindow } from "@/lib/orders/exchange";
 import {
   AcceptQuoteForm,
   DeclineQuoteForm,
@@ -150,6 +151,7 @@ function OrderView({
         {view.cancelled && (
           <p className="mt-2 text-sm">{CANCEL_TEXT[view.cancelled.reason]}</p>
         )}
+        {view.exchange && <ExchangeText exchange={view.exchange} />}
         <ol className="mt-3 grid gap-1 text-sm">
           {view.timeline.map((t) => (
             <li
@@ -356,5 +358,32 @@ function Row({
       <span>{label}</span>
       <span className="tabular-nums">{value}</span>
     </div>
+  );
+}
+
+/** Delivered ready-made outfit: until when a size exchange can be asked for. */
+function ExchangeText({ exchange }: { exchange: ExchangeWindow }) {
+  if (exchange.kind === "not_set") {
+    return (
+      <p className="mt-2 text-sm">
+        Does it not fit? Contact us about a size exchange (see{" "}
+        <Link href="/returns" className="font-medium text-brand underline underline-offset-4">
+          Returns
+        </Link>
+        ).
+      </p>
+    );
+  }
+  return exchange.open ? (
+    <p className="mt-2 text-sm">
+      Does it not fit? You can ask for a <strong>size exchange until {dateFmt.format(exchange.until)}</strong> ({daysLabel(exchange.days)} after
+      delivery; unworn, with its tags). See{" "}
+      <Link href="/returns" className="font-medium text-brand underline underline-offset-4">
+        Returns
+      </Link>
+      .
+    </p>
+  ) : (
+    <p className="mt-2 text-sm text-muted">The size-exchange period ended on {dateFmt.format(exchange.until)}.</p>
   );
 }

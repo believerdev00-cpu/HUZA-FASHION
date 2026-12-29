@@ -244,6 +244,10 @@ model Order {
   confirmedAt           DateTime? // COD confirmed by staff, or first successful online payment
   priceSentAt           DateTime?
   deliveredAt           DateTime?
+  /// Ready-made only: Settings.exchangeDays copied when the order is
+  /// delivered, so a later policy change never shortens (or lengthens) this
+  /// client's exchange window. Null: delivered before a number was set.
+  exchangeDays          Int?
   cancelledAt           DateTime?
   cancelReason          CancelReason?
   personalDataDeletedAt DateTime?
@@ -426,6 +430,10 @@ model Settings {
   /// the director; the MoMo option is hidden while either is empty.
   momoNumber                String?
   momoAccountName           String?
+  /// Days after delivery a client may ask to exchange a ready-made outfit for
+  /// another size (Returns page). Null until the admin sets it: the Returns
+  /// page then says "within a few days". Copied onto each order at delivery.
+  exchangeDays              Int?
   updatedAt                 DateTime        @updatedAt
 }
 

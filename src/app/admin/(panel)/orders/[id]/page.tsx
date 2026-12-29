@@ -12,6 +12,7 @@ import {
 } from "@/lib/orders/admin-queries";
 import { STAGE_TEXT } from "@/lib/orders/stage";
 import { STATUS_LABEL } from "@/lib/orders/status";
+import { daysLabel, type ExchangeWindow } from "@/lib/orders/exchange";
 import { formatRwf } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
 import { clientUpdateLink, clientUpdateText } from "@/lib/orders/client-update";
@@ -193,6 +194,7 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
             )}
           </h1>
           <p className="mt-1 font-mono text-muted">{order.trackingCode}</p>
+          {order.exchange && <ExchangeNotice exchange={order.exchange} />}
         </div>
 
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -681,5 +683,27 @@ async function WhatsAppUpdate({
         Opens WhatsApp on this phone with the message ready. You press send.
       </p>
     </div>
+  );
+}
+
+/** Ready-made orders after delivery: can the client still exchange the size? */
+function ExchangeNotice({ exchange }: { exchange: ExchangeWindow }) {
+  if (exchange.kind === "not_set") {
+    return (
+      <p className="mt-3 rounded-md border border-border bg-background p-3 text-sm">
+        <strong>Size exchange:</strong> no exchange period was set when this order was delivered ({when.format(exchange.deliveredAt)}). Decide
+        with the client.
+      </p>
+    );
+  }
+  return exchange.open ? (
+    <p role="status" className="mt-3 rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-900">
+      <strong>Size exchange possible</strong> until {when.format(exchange.until)} ({daysLabel(exchange.days)} after delivery, the period in force
+      when it was delivered).
+    </p>
+  ) : (
+    <p className="mt-3 rounded-md border border-border bg-background p-3 text-sm text-muted">
+      <strong>Size exchange period ended</strong> on {when.format(exchange.until)} ({daysLabel(exchange.days)} after delivery).
+    </p>
   );
 }

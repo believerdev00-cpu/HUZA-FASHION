@@ -20,6 +20,7 @@ import { validateContact } from "@/lib/contact/messages";
 import { cleanMapLink, mapEmbedUrl } from "@/lib/contact/map-link";
 import { clientUpdateLink, clientUpdateText } from "@/lib/orders/client-update";
 import { isOpenAt, kigaliMinuteOfWeek, parseOpeningHours } from "@/lib/contact/hours";
+import { daysLabel, exchangeWindow } from "@/lib/orders/exchange";
 
 describe("tracking codes", () => {
   it("have the HZ-XXXX-XXXX-XXXX format without look-alike characters", () => {
@@ -560,5 +561,38 @@ describe("footer map (free Google embed from the saved pin)", () => {
     assert.equal(mapEmbedUrl("https://maps.app.goo.gl/abc123"), null);
     assert.equal(mapEmbedUrl("https://evil.example/maps?q=1,2"), null);
     assert.equal(mapEmbedUrl("http://www.google.com/maps?q=1,2"), null);
+  });
+});
+
+describe("exchange period (ready-made size exchanges)", () => {
+  const deliveredAt = new Date("2027-01-10T09:00:00Z");
+  const base = { type: "READY_MADE" as const, status: "DELIVERED" as const, deliveredAt, exchangeDays: 7 };
+
+  it("is open until the same time, N days after delivery, then ends", () => {
+    const w = exchangeWindow(base, new Date("2027-01-17T08:59:59Z"));
+    assert.ok(w?.kind === "known" && w.open && w.days === 7);
+    assert.equal(w.until.toISOString(), "2027-01-17T09:00:00.000Z");
+    const late = exchangeWindow(base, new Date("2027-01-17T09:00:00Z"));
+    assert.ok(late?.kind === "known" && !late.open);
+  });
+
+  it("uses the days copied onto the order, whatever the setting is now", () => {
+    const w = exchangeWindow({ ...base, exchangeDays: 30 }, new Date("2027-02-01T00:00:00Z"));
+    assert.ok(w?.kind === "known" && w.open);
+  });
+
+  it("doesn't apply to sewn outfits or orders not delivered yet", () => {
+    assert.equal(exchangeWindow({ ...base, type: "MADE_TO_MEASURE" }), null);
+    assert.equal(exchangeWindow({ ...base, type: "CUSTOM_DESIGN" }), null);
+    assert.equal(exchangeWindow({ ...base, status: "ON_THE_WAY", deliveredAt: null }), null);
+  });
+
+  it("says 'not set' (invents no number) for orders delivered before a period existed", () => {
+    assert.deepEqual(exchangeWindow({ ...base, exchangeDays: null }), { kind: "not_set", deliveredAt });
+  });
+
+  it("labels days", () => {
+    assert.equal(daysLabel(1), "1 day");
+    assert.equal(daysLabel(14), "14 days");
   });
 });

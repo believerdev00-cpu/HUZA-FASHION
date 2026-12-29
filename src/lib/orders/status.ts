@@ -100,9 +100,15 @@ export async function changeStatus(orderId: string, to: OrderStatus, admin: Acto
     const problem = transitionProblem(order, to);
     if (problem) throw new StatusError(problem);
 
+    // Delivered ready-made orders keep the exchange period in force today
+    // (src/lib/orders/exchange.ts), read in the same transaction.
+    let exchangeDays: number | null = null;
+    if (to === OrderStatus.DELIVERED && order.type === OrderType.READY_MADE) {
+      exchangeDays = (await tx.settings.findUnique({ where: { id: 1 }, select: { exchangeDays: true } }))?.exchangeDays ?? null;
+    }
     const updated = await tx.order.updateMany({
       where: { id: orderId, status: order.status },
-      data: { status: to, ...(to === OrderStatus.DELIVERED ? { deliveredAt: now } : {}) },
+      data: { status: to, ...(to === OrderStatus.DELIVERED ? { deliveredAt: now, exchangeDays } : {}) },
     });
     if (updated.count === 0) throw new StatusError("Someone else changed this order a moment ago. Reload and try again.");
     await audit(tx, { action: AuditAction.STATUS_CHANGED, staffId: admin.id, orderId, fromStatus: order.status, toStatus: to });

@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import type { ActionResult } from "@/lib/admin/admin-action";
 import { inputClass, Result, Submit } from "../form-bits";
-import { orderRulesAction, passwordAction, paymentsAction, shopDetailsAction, zoneAction, testAlertAction } from "./actions";
+import { exchangeDaysAction, orderRulesAction, passwordAction, paymentsAction, shopDetailsAction, zoneAction, testAlertAction } from "./actions";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -107,6 +107,35 @@ export function RulesForm({ rules }: { rules: Rules }) {
       <Result state={state} />
       <div>
         <Submit>Save order rules</Submit>
+      </div>
+    </form>
+  );
+}
+
+export function ExchangeForm({ days, min, max }: { days: number | null; min: number; max: number }) {
+  const [state, action] = useActionState<ActionResult, FormData>(exchangeDaysAction, {});
+  return (
+    <form action={action} className="grid gap-4">
+      <Field
+        label="Days to ask for a size exchange"
+        hint={`Counted from delivery, for ready-made outfits (unworn, with tags). Whole days, ${min}–${max}. Shown on the Returns page. Orders already delivered keep the number they were delivered with.`}
+      >
+        <input
+          name="exchangeDays"
+          type="number"
+          required
+          min={min}
+          max={max}
+          step={1}
+          inputMode="numeric"
+          defaultValue={days ?? ""}
+          placeholder="e.g. 7"
+          className={`${inputClass} sm:max-w-[12rem]`}
+        />
+      </Field>
+      <Result state={state} />
+      <div>
+        <Submit>Save exchange period</Submit>
       </div>
     </form>
   );

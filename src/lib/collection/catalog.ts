@@ -49,6 +49,8 @@ export type ShopInfo = {
   fitMarginCm: number;
   depositPercent: number;
   retentionDays: number;
+  /** Days after delivery for a ready-made size exchange; null = not set yet. */
+  exchangeDays: number | null;
 };
 
 // Without a database (e.g. `next build` on a machine with no .env), wait for
@@ -145,6 +147,7 @@ async function loadShopInfo(): Promise<ShopInfo> {
     fitMarginCm: s.fitMarginCm,
     depositPercent: s.depositPercent,
     retentionDays: s.personalDataRetentionDays,
+    exchangeDays: s.exchangeDays,
   };
 }
 
