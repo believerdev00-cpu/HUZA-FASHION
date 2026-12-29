@@ -3,12 +3,14 @@ import type { ReactNode } from "react";
 import type { CatalogOutfit } from "@/lib/collection/catalog";
 import { AUDIENCE_LABEL, formatRwf } from "@/lib/format";
 import { OutfitPhoto } from "@/components/outfit-photo";
+import { CardCartButton } from "@/components/card-cart-button";
 
 /** Works in both server and client components. `badge` is shown over the photo. */
 export function OutfitCard({ outfit, badge, eager }: { outfit: CatalogOutfit; badge?: ReactNode; eager?: boolean }) {
   const soldOut = outfit.sets.length > 0 && outfit.sets.every((s) => s.stockAvailable <= 0);
   return (
-    <Link href={`/collection/${outfit.slug}`} className="reveal group block rounded-2xl">
+    <div className="reveal grid content-start gap-3">
+    <Link href={`/collection/${outfit.slug}`} className="group block rounded-2xl">
       <div className="relative overflow-hidden rounded-2xl shadow-[var(--shadow-card)] transition-shadow duration-300 group-hover:shadow-xl">
         <div className="transition-transform duration-700 ease-out motion-safe:group-hover:scale-[1.04]">
           <OutfitPhoto
@@ -38,5 +40,9 @@ export function OutfitCard({ outfit, badge, eager }: { outfit: CatalogOutfit; ba
         )}
       </div>
     </Link>
+    {outfit.sizesOnly && outfit.sets.length > 0 && (
+      <CardCartButton slug={outfit.slug} name={outfit.name} sizes={outfit.sets.map((x) => x.label)} />
+    )}
+    </div>
   );
 }
