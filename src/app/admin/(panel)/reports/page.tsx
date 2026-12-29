@@ -28,6 +28,7 @@ const METHOD_LABEL: Record<string, string> = {
   AIRTEL_MONEY: "Airtel Money",
   CARD: "Card",
   CASH_ON_DELIVERY: "Cash",
+  BANK_TRANSFER: "Bank transfer",
 };
 const REASON_LABEL: Record<string, string> = {
   STAFF: "Cancelled by you",

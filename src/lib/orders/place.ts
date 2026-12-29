@@ -57,7 +57,12 @@ const contactSchema = z.object({
   consent: z.literal(true, { error: "Please agree so we can use your details for this order" }),
 });
 
-export type ContactInput = z.input<typeof contactSchema>;
+export type ContactInput = z.input<typeof contactSchema> & {
+  /** One-time token from the checkout form (double-submit guard). */
+  checkoutToken?: string;
+};
+
+const TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type PlaceOrderInput = ContactInput &
   (
@@ -85,11 +90,19 @@ export function readyMadeMethods(settings: {
   enabledPaymentMethods: PaymentMethod[];
   momoNumber: string | null;
   momoAccountName: string | null;
-}): PaymentMethod[] {
+} & BankDetails): PaymentMethod[] {
   const methods: PaymentMethod[] = [];
   if (settings.enabledPaymentMethods.includes(PaymentMethod.CASH_ON_DELIVERY)) methods.push(PaymentMethod.CASH_ON_DELIVERY);
   if (isMomoConfigured(settings)) methods.push(PaymentMethod.MTN_MOMO);
+  if (isBankConfigured(settings)) methods.push(PaymentMethod.BANK_TRANSFER);
   return methods;
+}
+
+export type BankDetails = { bankName?: string | null; bankAccountNumber?: string | null; bankAccountName?: string | null };
+
+/** Bank transfer is offered only when the bank, account number and account name are all set. */
+export function isBankConfigured(s: BankDetails): boolean {
+  return Boolean(s.bankName?.trim() && s.bankAccountNumber?.trim() && s.bankAccountName?.trim());
 }
 
 export function isMomoConfigured(s: { momoNumber: string | null; momoAccountName: string | null }): boolean {
@@ -100,6 +113,13 @@ export async function placeOrder(input: PlaceOrderInput, deps: Deps = {}): Promi
   const now = deps.now ?? new Date();
   const settings = await getSettings();
   if (!settings.ordersOpen) throw new OrderError("closed", "Online ordering is not open yet.");
+
+  // Same form sent twice (double tap, slow network, back button): the first order stands.
+  const checkoutToken = typeof input.checkoutToken === "string" && TOKEN_PATTERN.test(input.checkoutToken) ? input.checkoutToken : null;
+  if (checkoutToken) {
+    const existing = await db().order.findUnique({ where: { checkoutToken }, select: { id: true, trackingCode: true } });
+    if (existing) return { orderId: existing.id, trackingCode: existing.trackingCode };
+  }
 
   const contact = contactSchema.safeParse(input);
   const fieldErrors: Record<string, string> = {};
@@ -116,6 +136,7 @@ export async function placeOrder(input: PlaceOrderInput, deps: Deps = {}): Promi
 
   const personal = { name: c.name, phone, email: c.email ?? null, address: c.address };
   const base = {
+    checkoutToken,
     trackingCode: generateTrackingCode(),
     depositPercent: settings.depositPercent,
     deliveryZoneId: zone.id,
@@ -391,11 +412,16 @@ async function placeCustom(
 }
 
 /** Retries once with a new code in the (astronomically unlikely) case of a collision. */
-async function withUniqueCode<T>(base: { trackingCode: string }, run: (code: string) => Promise<T>): Promise<T> {
+async function withUniqueCode<T>(base: { trackingCode: string; checkoutToken?: string | null }, run: (code: string) => Promise<T>): Promise<T> {
   try {
     return await run(base.trackingCode);
   } catch (error) {
-    const target = error instanceof Prisma.PrismaClientKnownRequestError ? String(error.meta?.target ?? "") : "";
+    const target = error instanceof Prisma.PrismaClientKnownRequestError ? JSON.stringify(error.meta ?? {}) : "";
+    // Two copies of the same form at the same moment: the database kept one; return it.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && target.includes("checkoutToken") && base.checkoutToken) {
+      const existing = await db().order.findUnique({ where: { checkoutToken: base.checkoutToken }, select: { id: true, trackingCode: true } });
+      if (existing) return { orderId: existing.id, trackingCode: existing.trackingCode } as T;
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && target.includes("trackingCode")) {
       return run(generateTrackingCode());
     }

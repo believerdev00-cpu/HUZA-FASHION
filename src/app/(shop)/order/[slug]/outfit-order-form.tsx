@@ -15,14 +15,15 @@ type Props = {
   outfit: { slug: string; name: string; priceRwf: number; templateName: string; fields: FitField[]; sets: CatalogSet[] };
   initialSize: string | null;
   zones: Zone[];
-  methods: ("CASH_ON_DELIVERY" | "MTN_MOMO")[];
+  methods: ("CASH_ON_DELIVERY" | "MTN_MOMO" | "BANK_TRANSFER")[];
   depositPercent: number;
   retentionDays: number;
 };
 
 const METHOD_TEXT = {
   CASH_ON_DELIVERY: { label: "Cash on delivery", hint: "Pay the full amount when the outfit arrives." },
-  MTN_MOMO: { label: "MTN Mobile Money", hint: "Send the amount to Huza's MoMo number, then enter the transaction ID on the next page." },
+  MTN_MOMO: { label: "MTN Mobile Money", hint: "Next page: Huza's MoMo number, the exact amount and your reference. Then upload your receipt." },
+  BANK_TRANSFER: { label: "Bank transfer", hint: "Next page: Huza's bank account, the exact amount and your reference. Then upload your receipt." },
 } as const;
 
 export function OutfitOrderForm({ mode, outfit, initialSize, zones, methods, depositPercent, retentionDays }: Props) {

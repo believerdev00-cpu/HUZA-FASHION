@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useFormStatus } from "react-dom";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatRwf } from "@/lib/format";
 import type { FormState } from "./actions";
 
@@ -88,6 +88,8 @@ export function ContactFields({
   return (
     <fieldset className="grid gap-4">
       <legend className="mb-2 font-semibold">Your details</legend>
+      {/* One token per form: a double tap or a resubmit returns the same order instead of placing two. */}
+      <CheckoutToken initial={state.values?.checkoutToken} />
       <Field name="name" label="Full name" state={state}>
         {(p) => <input {...p} type="text" autoComplete="name" required maxLength={80} className={inputClass} />}
       </Field>
@@ -135,6 +137,11 @@ export function ContactFields({
       </div>
     </fieldset>
   );
+}
+
+function CheckoutToken({ initial }: { initial?: string }) {
+  const [token] = useState(() => initial || crypto.randomUUID());
+  return <input type="hidden" name="checkoutToken" value={token} />;
 }
 
 export function OrdersClosed() {

@@ -20,7 +20,8 @@ export type CartOutfit = {
 
 const METHOD_TEXT = {
   CASH_ON_DELIVERY: { label: "Cash on delivery", hint: "Pay the full amount when your order arrives." },
-  MTN_MOMO: { label: "MTN Mobile Money", hint: "Send the amount to Huza's MoMo number, then enter the transaction ID on the next page." },
+  MTN_MOMO: { label: "MTN Mobile Money", hint: "Next page: Huza's MoMo number, the exact amount and your reference. Then upload your receipt." },
+  BANK_TRANSFER: { label: "Bank transfer", hint: "Next page: Huza's bank account, the exact amount and your reference. Then upload your receipt." },
 } as const;
 
 type Line = CartLine & { outfit: CartOutfit | null; stock: number; problem: string | null };
@@ -35,7 +36,7 @@ export function CartView({
   catalog: CartOutfit[];
   canOrder: boolean;
   zones: Zone[];
-  methods: ("CASH_ON_DELIVERY" | "MTN_MOMO")[];
+  methods: ("CASH_ON_DELIVERY" | "MTN_MOMO" | "BANK_TRANSFER")[];
   retentionDays: number;
 }) {
   const cart = useCart();
@@ -158,7 +159,7 @@ function Checkout({
   lines: CartLine[];
   subtotal: number;
   zones: Zone[];
-  methods: ("CASH_ON_DELIVERY" | "MTN_MOMO")[];
+  methods: ("CASH_ON_DELIVERY" | "MTN_MOMO" | "BANK_TRANSFER")[];
   retentionDays: number;
 }) {
   const [state, action] = useActionState<FormState, FormData>(placeOrderAction, {});

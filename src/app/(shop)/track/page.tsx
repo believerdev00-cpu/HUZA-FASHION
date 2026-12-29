@@ -13,7 +13,7 @@ import {
   DeclineQuoteForm,
   ForgetButton,
   LookupForm,
-  MomoForm,
+  PaymentProofForm,
 } from "./track-forms";
 import { ClearCart } from "./clear-cart";
 import { sizeText } from "@/lib/collection/one-size";
@@ -157,6 +157,7 @@ function OrderView({
         {view.cancelled && (
           <p className="mt-2 text-sm">{CANCEL_TEXT[view.cancelled.reason]}</p>
         )}
+        <StatusLines view={view} />
         {view.exchange && <ExchangeText exchange={view.exchange} />}
         <ol className="mt-3 grid gap-1 text-sm">
           {view.timeline.map((t) => (
@@ -220,6 +221,63 @@ function OrderView({
   );
 }
 
+/** Three separate answers for the client: money, making, delivery. */
+function StatusLines({ view }: { view: TrackingView }) {
+  const m = view.money;
+  const paidInFull = m.totalRwf !== null && m.paidRwf >= m.totalRwf;
+  const cod = view.type === "READY_MADE" && m.paymentMethod === "CASH_ON_DELIVERY";
+  const payment: [string, string] = view.cancelled
+    ? ["Cancelled", m.paidRwf > 0 ? "Huza will contact you about the money you paid." : "Nothing more to pay."]
+    : paidInFull
+      ? ["Paid", "Huza has confirmed your payment."]
+      : view.pendingPayment
+        ? ["Pending verification", "Huza is checking your payment in its account. Sending a receipt never counts as paid until Huza approves it."]
+        : cod
+          ? ["Cash on delivery", "You pay in cash when the order arrives."]
+          : m.paidRwf > 0
+            ? ["Deposit paid", "The rest is paid on delivery."]
+            : view.lastRejected
+              ? ["Not accepted", "Your last payment could not be confirmed: see the message below."]
+              : m.totalRwf === null
+                ? ["Waiting for the price", "Huza will send you a price first."]
+                : ["Not paid yet", "Follow the payment steps below."];
+  const making: Record<string, string> = {
+    RECEIVED: "Huza has your order and will confirm it.",
+    PRICE_SENT: "Huza sent you a price: accept it to continue.",
+    BEING_SEWN: "Your outfit is being made.",
+    READY: "Your outfit is ready.",
+    ON_THE_WAY: "Your outfit is ready.",
+    DELIVERED: "Done.",
+    CANCELLED: "This order is cancelled.",
+  };
+  const delivery =
+    view.status === "DELIVERED"
+      ? ["Delivered", "Thank you for shopping with Huza."]
+      : view.status === "ON_THE_WAY"
+        ? ["On the way", `Huza is bringing it to ${view.deliveryZone ?? "you"}.`]
+        : view.status === "CANCELLED"
+          ? ["Not delivered", "The order was cancelled."]
+          : ["Not sent yet", `It goes to ${view.deliveryZone ?? "your delivery zone"} once ready.`];
+  const rows: [string, string, string][] = [
+    ["Payment", ...payment],
+    ["Order", STATUS_LABEL[view.status], making[view.status] ?? ""],
+    ["Delivery", delivery[0]!, delivery[1]!],
+  ];
+  return (
+    <dl className="mt-4 grid gap-3 text-sm">
+      {rows.map(([title, state, help]) => (
+        <div key={title} className="grid grid-cols-[6rem_1fr] gap-x-3">
+          <dt className="text-muted">{title}</dt>
+          <dd>
+            <span className="font-semibold">{state}</span>
+            <span className="block text-muted">{help}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function NextStep({ view }: { view: TrackingView }) {
   if (view.cancelled || view.status === "DELIVERED") return null;
   const box = "mt-6 rounded-2xl border border-brand/30 bg-brand/5 p-5 text-sm";
@@ -227,11 +285,13 @@ function NextStep({ view }: { view: TrackingView }) {
   if (view.pendingPayment) {
     return (
       <section className={box}>
-        <p>
-          We received your MoMo transaction ID for the{" "}
+        <h2 className="font-semibold">Payment: pending verification</h2>
+        <p className="mt-1">
+          We received your {view.pendingPayment.method === "BANK_TRANSFER" ? "bank transfer" : "MoMo payment"}
+          {view.pendingPayment.withReceipt ? " receipt" : " transaction ID"} for the{" "}
           {KIND_LABEL[view.pendingPayment.kind]} of{" "}
           <strong>{formatRwf(view.pendingPayment.amountRwf)}</strong>. Huza is
-          checking it.
+          checking it in its account. This page changes to &ldquo;Paid&rdquo; once it is approved.
         </p>
       </section>
     );
@@ -309,7 +369,12 @@ function NextStep({ view }: { view: TrackingView }) {
       </section>
     );
   }
-  if (!view.momo) {
+  const methods = (
+    view.type === "READY_MADE"
+      ? [view.money.paymentMethod].filter((m) => (m === "MTN_MOMO" && view.momo) || (m === "BANK_TRANSFER" && view.bank))
+      : [view.momo && "MTN_MOMO", view.bank && "BANK_TRANSFER"].filter(Boolean)
+  ) as ("MTN_MOMO" | "BANK_TRANSFER")[];
+  if (methods.length === 0) {
     return (
       <section className={box}>
         <p>
@@ -329,19 +394,17 @@ function NextStep({ view }: { view: TrackingView }) {
           role="alert"
           className="mt-2 rounded-md border border-red-200 bg-red-50 p-2 text-red-800"
         >
-          Huza could not find your last transaction in its MoMo statement.
-          Please check the ID, or contact Huza.
+          Your last payment was not accepted.{" "}
+          {view.lastRejected.note ?? "Please check the details, or contact Huza."} You can send it again below.
         </p>
       )}
-      <ol className="mt-2 grid list-decimal gap-1 pl-5">
-        <li>
-          Send <strong>{formatRwf(due.amountRwf)}</strong> by MTN MoMo to{" "}
-          <strong className="select-all">{view.momo.number}</strong> (
-          {view.momo.accountName}).
-        </li>
-        <li>Enter the transaction ID from your confirmation SMS below.</li>
-      </ol>
-      <MomoForm />
+      <PaymentProofForm
+        methods={methods}
+        amountText={formatRwf(due.amountRwf)}
+        reference={view.trackingCode}
+        momo={view.momo}
+        bank={view.bank}
+      />
     </section>
   );
 }

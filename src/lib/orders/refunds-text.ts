@@ -5,6 +5,7 @@ export const REFUND_METHODS = {
   MTN_MOMO: "MTN MoMo",
   AIRTEL_MONEY: "Airtel Money",
   CASH_ON_DELIVERY: "Cash",
+  BANK_TRANSFER: "Bank transfer",
 } as const;
 export type RefundMethod = keyof typeof REFUND_METHODS;
 

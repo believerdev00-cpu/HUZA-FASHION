@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { balanceRwf, depositAmount, nextPaymentDue } from "@/lib/orders/money";
 import { orderStage, type Stage, isOpenStage } from "@/lib/orders/stage";
 import { exchangeWindow } from "@/lib/orders/exchange";
+import { referenceOf } from "@/lib/orders/payments";
 import { OrderStatus, OrderType, PaymentMethod, PaymentStatus, type AuditAction, type CancelReason } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -34,7 +35,12 @@ function stageOf(o: StageRow): Stage {
   return orderStage({ ...o, hasPendingPayment: o.payments.length > 0 });
 }
 
+/** Where the money stands, for the payment filter on the Orders list. */
+export type PaymentState = "pending" | "approved" | "rejected" | "unpaid" | "cod" | "no_price";
+export const PAYMENT_STATES: PaymentState[] = ["pending", "approved", "rejected", "unpaid", "cod"];
+
 export type OrderCard = {
+  payment: PaymentState;
   id: string;
   trackingCode: string;
   type: OrderType;
@@ -85,7 +91,7 @@ export async function listOrders(now = new Date()): Promise<OrderCard[]> {
       createdAt: true,
       deliveryZoneName: true,
       items: { select: { outfitName: true, setLabel: true }, orderBy: { id: "asc" }, take: 1 },
-      _count: { select: { items: true } },
+      _count: { select: { items: true, payments: { where: { status: PaymentStatus.FAILED } } } },
     },
     orderBy: { createdAt: "asc" },
     take: LIST_LIMIT,
@@ -102,8 +108,19 @@ export async function listOrders(now = new Date()): Promise<OrderCard[]> {
     createdAt: o.createdAt,
     totalRwf: o.totalRwf,
     paymentToCheck: o.payments.length > 0,
+    payment: paymentState(o, o._count.payments),
     refundDueRwf: o.status === OrderStatus.CANCELLED ? o.refundDueRwf : 0,
   }));
+}
+
+function paymentState(o: StageRow, rejected: number): PaymentState {
+  if (o.payments.length > 0) return "pending";
+  if (o.totalRwf !== null && o.amountPaidRwf >= o.totalRwf && o.amountPaidRwf > 0) return "approved";
+  if (o.type === OrderType.READY_MADE && o.paymentMethod === PaymentMethod.CASH_ON_DELIVERY) return "cod";
+  if (o.amountPaidRwf > 0) return "approved";
+  if (rejected > 0) return "rejected";
+  if (o.totalRwf === null) return "no_price";
+  return "unpaid";
 }
 
 export async function orderExists(orderId: string): Promise<boolean> {
@@ -143,7 +160,10 @@ export async function getOrder(orderId: string) {
       : [],
     db().payment.findMany({
       where: { orderId },
-      select: { id: true, kind: true, method: true, providerRef: true, amountRwf: true, status: true, createdAt: true, paidAt: true, recordedBy: { select: { name: true } } },
+      select: {
+        id: true, kind: true, method: true, providerRef: true, amountRwf: true, status: true, createdAt: true, paidAt: true,
+        receiptType: true, amountReceivedRwf: true, rejectNote: true, recordedBy: { select: { name: true } },
+      },
       orderBy: { createdAt: "asc" },
     }),
     db().staffNote.findMany({ where: { orderId }, select: { id: true, text: true, createdAt: true, staff: { select: { name: true } } }, orderBy: { createdAt: "asc" } }),
@@ -206,7 +226,11 @@ export async function getOrder(orderId: string) {
       kind: p.kind,
       method: p.method,
       // "momo:ABC123" → "ABC123"; cash and refunds have no MoMo ID to show.
-      momoId: p.method === PaymentMethod.MTN_MOMO && p.providerRef?.startsWith("momo:") ? p.providerRef.slice(5) : null,
+      momoId: referenceOf(p.providerRef),
+      /** "image/webp" or "application/pdf"; opened only through /admin/payment-receipts/<id>. */
+      receiptType: p.receiptType,
+      amountReceivedRwf: p.amountReceivedRwf,
+      rejectNote: p.rejectNote,
       amountRwf: p.amountRwf,
       status: p.status,
       submittedAt: p.createdAt,
@@ -269,7 +293,7 @@ export async function listPaymentsRecordedToday(now = new Date()) {
     method: p.method,
     kind: p.kind,
     amountRwf: p.amountRwf,
-    momoId: p.providerRef?.startsWith("momo:") ? p.providerRef.slice(5) : null,
+    momoId: referenceOf(p.providerRef),
     at: p.paidAt!,
     orderId: p.order.id,
     trackingCode: p.order.trackingCode,

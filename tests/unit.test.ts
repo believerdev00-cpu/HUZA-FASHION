@@ -297,6 +297,7 @@ describe("accepting a quote: the exact price shown", () => {
 
 describe("cancelled orders with a payment to check", () => {
   const card = (stage: OrderCard["stage"], paymentToCheck: boolean): OrderCard => ({
+    payment: "unpaid",
     id: "x",
     trackingCode: "HZ-X",
     type: "MADE_TO_MEASURE",
@@ -327,6 +328,7 @@ describe("cancelled orders with a payment to check", () => {
 
 describe("cancelled orders with money to give back", () => {
   const card = (stage: OrderCard["stage"], refundDueRwf: number): OrderCard => ({
+    payment: "unpaid",
     id: "x",
     trackingCode: "HZ-X",
     type: "MADE_TO_MEASURE",

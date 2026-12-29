@@ -48,9 +48,9 @@ const KIND = {
   REFUND: "refund",
 } as const;
 const PAY_STATUS = {
-  PENDING: "Waiting to be checked",
-  SUCCEEDED: "Received",
-  FAILED: "Not received",
+  PENDING: "Pending verification",
+  SUCCEEDED: "Approved",
+  FAILED: "Rejected",
   CANCELLED: "Arrived after the order was cancelled (not counted, to refund)",
 } as const;
 const ACTION_TEXT: Record<string, string> = {
@@ -77,6 +77,7 @@ const METHOD = {
   AIRTEL_MONEY: "Airtel Money",
   CARD: "Card",
   CASH_ON_DELIVERY: "Cash",
+  BANK_TRANSFER: "Bank transfer",
 } as const;
 const when = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -167,6 +168,15 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
                 {p.recordedBy && ` · by ${p.recordedBy}`} ·{" "}
                 {when.format(p.paidAt ?? p.submittedAt)}
               </p>
+              {p.amountReceivedRwf !== null && p.amountReceivedRwf !== p.amountRwf && (
+                <p className="text-muted">Received: {formatRwf(p.amountReceivedRwf)}</p>
+              )}
+              {p.rejectNote && <p className="text-red-800">Told the client: {p.rejectNote}</p>}
+              {p.receiptType && (
+                <a href={`/admin/payment-receipts/${p.id}`} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-4">
+                  {p.receiptType === "application/pdf" ? "Receipt (PDF)" : "Receipt (photo)"}
+                </a>
+              )}
             </li>
           ))}
         </ul>
@@ -474,6 +484,8 @@ function NextStep({
             momoId={pending.momoId}
             amountRwf={pending.amountRwf}
             kindLabel={KIND[pending.kind]}
+            method={pending.method}
+            receiptType={pending.receiptType}
             orderCancelled
           />
         );
@@ -506,6 +518,8 @@ function NextStep({
             momoId={pending.momoId}
             amountRwf={pending.amountRwf}
             kindLabel={KIND[pending.kind]}
+            method={pending.method}
+            receiptType={pending.receiptType}
           />
         );
       break;

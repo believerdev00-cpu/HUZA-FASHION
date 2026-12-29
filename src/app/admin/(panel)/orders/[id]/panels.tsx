@@ -152,6 +152,8 @@ export function CheckPayment({
   momoId,
   amountRwf,
   kindLabel,
+  method,
+  receiptType,
   orderCancelled = false,
 }: {
   orderId: string;
@@ -159,6 +161,8 @@ export function CheckPayment({
   momoId: string | null;
   amountRwf: number;
   kindLabel: string;
+  method: string;
+  receiptType: string | null;
   /** The order is cancelled: found money is recorded but not counted, and the order stays cancelled. */
   orderCancelled?: boolean;
 }) {
@@ -166,8 +170,20 @@ export function CheckPayment({
   return (
     <div className="grid gap-4">
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md bg-brand/5 p-3">
-        <dt className="text-muted">MoMo transaction ID</dt>
-        <dd className="font-mono text-lg font-semibold select-all">{momoId ?? "–"}</dd>
+        <dt className="text-muted">Paid by</dt>
+        <dd className="font-semibold">{method === "BANK_TRANSFER" ? "Bank transfer" : "MTN MoMo"}</dd>
+        <dt className="text-muted">Transaction ID</dt>
+        <dd className="font-mono text-lg font-semibold select-all">{momoId ?? "– (not given)"}</dd>
+        <dt className="text-muted">Receipt</dt>
+        <dd>
+          {receiptType ? (
+            <a href={`/admin/payment-receipts/${paymentId}`} target="_blank" rel="noopener noreferrer" className="font-medium text-brand underline underline-offset-4">
+              {receiptType === "application/pdf" ? "Download the PDF receipt" : "Open the receipt photo"}
+            </a>
+          ) : (
+            "–"
+          )}
+        </dd>
         <dt className="text-muted">Amount expected</dt>
         <dd className="text-lg font-semibold">{formatRwf(amountRwf)} <span className="text-sm font-normal text-muted">({kindLabel})</span></dd>
       </dl>
@@ -197,17 +213,28 @@ export function CheckPayment({
               {() => (
                 <>
                   <input type="hidden" name="paymentId" value={paymentId} />
+                  <p className="text-sm text-muted">
+                    A receipt is only a picture: check that the money is really in Huza&apos;s {method === "BANK_TRANSFER" ? "bank account" : "MoMo account"} before approving.
+                  </p>
+                  <label className="grid gap-1">
+                    <span className="font-medium">Amount you found (RWF)</span>
+                    <input name="amountReceived" inputMode="numeric" required defaultValue={String(amountRwf)} className="rounded-md border border-border bg-surface px-3 py-3" />
+                  </label>
+                  <label className="grid gap-1">
+                    <span className="font-medium">Transaction ID in the statement{momoId ? "" : " (required)"}</span>
+                    <input name="reference" defaultValue={momoId ?? ""} required={!momoId} autoComplete="off" spellCheck={false} maxLength={40} className="rounded-md border border-border bg-surface px-3 py-3 font-mono" />
+                  </label>
                   <label className="flex items-start gap-3">
                     <input type="checkbox" name="found" value="yes" required className="mt-1 size-5" />
-                    <span>I found this transaction ID in Huza&apos;s MoMo statement, for {formatRwf(amountRwf)}.</span>
+                    <span>I found this payment in Huza&apos;s account.</span>
                   </label>
-                  <Big pending="Saving…">Found it: mark as paid</Big>
+                  <Big pending="Saving…">Approve payment</Big>
                 </>
               )}
             </Panel>
           )}
           <button type="button" onClick={() => setRejecting(true)} className="w-full rounded-md border border-border bg-surface px-5 py-3 font-medium">
-            I can&apos;t find it
+            Reject: I can&apos;t find it or it is wrong
           </button>
         </>
       ) : (
@@ -228,8 +255,12 @@ export function CheckPayment({
                   </label>
                 ))}
               </fieldset>
+              <label className="grid gap-1">
+                <span className="font-medium">Message to the client (shown on their tracking page)</span>
+                <textarea name="note" rows={2} maxLength={300} className="rounded-md border border-border bg-surface px-3 py-2" placeholder="e.g. We received 40,000 RWF instead of 80,000 RWF. Please send the rest." />
+              </label>
               <Big pending="Saving…" tone="danger">
-                Mark as not received
+                Reject payment
               </Big>
               <button type="button" onClick={() => setRejecting(false)} className="text-muted underline underline-offset-4">
                 Back

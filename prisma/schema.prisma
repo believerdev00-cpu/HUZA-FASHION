@@ -226,11 +226,15 @@ enum PaymentMethod {
   AIRTEL_MONEY
   CARD
   CASH_ON_DELIVERY
+  /// Manual: the client transfers to Huza's bank account and uploads the receipt; the admin checks it.
+  BANK_TRANSFER
 }
 
 model Order {
   id                    String         @id @default(cuid())
   trackingCode          String         @unique // random, e.g. "HZ-7KQM-3XPD-9TWR" — never sequential
+  /// One-time token from the checkout form: a double tap can't place two orders.
+  checkoutToken         String?        @unique
   type                  OrderType
   status                OrderStatus    @default(RECEIVED)
   paymentMethod         PaymentMethod?
@@ -388,6 +392,15 @@ model Payment {
   paidAt       DateTime?
   auditEvents  AuditEvent[]
 
+  /// Client's proof of a MoMo payment, in the PRIVATE bucket (admin-only route). Deleted with personal data.
+  receiptPath       String?
+  /// "image/webp" (photos are cleaned and re-encoded) or "application/pdf".
+  receiptType       String?
+  /// What the admin found in Huza's MoMo statement when approving.
+  amountReceivedRwf Int?
+  /// Shown to the client on the tracking page when the payment is not accepted.
+  rejectNote        String?
+
   // Manual MoMo: provider "manual", providerRef "momo:<transaction ID>", so
   // the same MoMo transaction can never be used for two payments.
   // Also (db_rules migration): at most one PENDING or SUCCEEDED payment per
@@ -435,6 +448,10 @@ model Settings {
   /// the director; the MoMo option is hidden while either is empty.
   momoNumber                String?
   momoAccountName           String?
+  /// Bank transfer is offered when all three are set (e.g. "Equity Bank").
+  bankName                  String?
+  bankAccountNumber         String?
+  bankAccountName           String?
   /// Days after delivery a client may ask to exchange a ready-made outfit for
   /// another size (Returns page). Null until the admin sets it: the Returns
   /// page then says "within a few days". Copied onto each order at delivery.

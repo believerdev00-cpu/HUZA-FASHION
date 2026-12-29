@@ -517,6 +517,103 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       await assert.rejects(o.submitMomoPayment(placed.orderId, "AB123456"), { code: "not_payable" });
     });
 
+    it("receipts: a receipt alone never approves; the admin records the amount and the transaction ID", async () => {
+      const db = m.db();
+      const stored: string[] = [];
+      const storeReceipt = async (_staging: string, orderId: string) => {
+        const path = `receipts/${orderId}/r${stored.length}.webp`;
+        stored.push(path);
+        return { path, type: "image/webp" as const };
+      };
+      const a = await o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } });
+      const staged = `incoming/${crypto.randomUUID()}`;
+      // Nothing at all: refused.
+      await assert.rejects(o.submitMomoPayment(a.orderId, "", new Date(), { storeReceipt }), { code: "invalid_reference" });
+      // Receipt only: pending, no transaction ID yet, nothing counted.
+      const p = await o.submitMomoPayment(a.orderId, "", new Date(), { receiptStagingPath: staged, storeReceipt });
+      let pay = await db.payment.findUniqueOrThrow({ where: { id: p.id } });
+      assert.deepEqual([pay.status, pay.providerRef, pay.receiptPath, pay.receiptType], ["PENDING", null, stored[0], "image/webp"]);
+      assert.equal((await db.order.findUniqueOrThrow({ where: { id: a.orderId } })).amountPaidRwf, 0);
+      const view = await o.getTrackingView(a.orderId);
+      assert.equal(view?.pendingPayment?.withReceipt, true);
+
+      // The admin must give the transaction ID found in the statement, and at least the amount due.
+      await assert.rejects(o.verifyPayment(p.id, staff, new Date(), { amountReceivedRwf: 21000 }), { code: "reference_needed" });
+      await assert.rejects(o.verifyPayment(p.id, staff, new Date(), { amountReceivedRwf: 20000, reference: "XY998877" }), { code: "amount_short" });
+      await o.verifyPayment(p.id, staff, new Date(), { amountReceivedRwf: 21500, reference: "xy 998877" });
+      pay = await db.payment.findUniqueOrThrow({ where: { id: p.id } });
+      assert.deepEqual([pay.status, pay.providerRef, pay.amountReceivedRwf, pay.recordedById], ["SUCCEEDED", "momo:XY998877", 21500, staff.id]);
+      assert.equal((await db.order.findUniqueOrThrow({ where: { id: a.orderId } })).amountPaidRwf, 21000); // only the amount due counts
+      const event = await db.auditEvent.findFirstOrThrow({ where: { paymentId: p.id, action: "PAYMENT_VERIFIED" } });
+      assert.match(event.detail ?? "", /21,500 RWF received \(500 RWF more than due/);
+
+      // The same transaction ID can't approve another payment.
+      const b = await o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } });
+      const q = await o.submitMomoPayment(b.orderId, "", new Date(), { receiptStagingPath: `incoming/${crypto.randomUUID()}`, storeReceipt });
+      await assert.rejects(o.verifyPayment(q.id, staff, new Date(), { amountReceivedRwf: 21000, reference: "XY998877" }), { code: "reference_used" });
+
+      // Rejected with a message: the client sees it and can send again.
+      await o.rejectPayment(q.id, "wrong_amount", staff, "  We received 10,000 RWF.  ");
+      const rejected = await db.payment.findUniqueOrThrow({ where: { id: q.id } });
+      assert.equal(rejected.status, "FAILED");
+      assert.equal(rejected.rejectNote, "The amount Huza received does not match the amount due. We received 10,000 RWF.");
+      assert.equal((await o.getTrackingView(b.orderId))?.lastRejected?.note, rejected.rejectNote);
+      await assert.rejects(o.rejectPayment(q.id, "other", staff), /already verified or rejected|Write a short message/);
+      const again = await o.submitMomoPayment(b.orderId, "AB777777", new Date());
+      await assert.rejects(o.rejectPayment(again.id, "other", staff, ""), /short message/);
+      assert.equal((await o.getTrackingView(b.orderId))?.lastRejected, null);
+
+      // A bad receipt file: no payment is created.
+      const c = await o.placeOrder({ ...contact(), type: "MADE_TO_MEASURE", outfitSlug: "test-dress", measurements: { bust: 90, waist: 70 } });
+      const { InvalidPhotoError } = await import("@/lib/storage/custom-design-photos");
+      await assert.rejects(
+        o.submitMomoPayment(c.orderId, "", new Date(), {
+          receiptStagingPath: `incoming/${crypto.randomUUID()}`,
+          storeReceipt: async () => {
+            throw new InvalidPhotoError("Use a photo (JPEG, PNG, WebP or iPhone photo) or a PDF of your receipt.");
+          },
+        }),
+        { code: "receipt" },
+      );
+      assert.equal(await db.payment.count({ where: { orderId: c.orderId } }), 0);
+    });
+
+    it("bank transfer: offered only with full account details; paid and checked like MoMo", async () => {
+      const db = m.db();
+      await makeSet("M", 2);
+      await assert.rejects(
+        o.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "BANK_TRANSFER" }),
+        { code: "payment_method" },
+      );
+      await db.settings.update({ where: { id: 1 }, data: { bankName: "Equity Bank", bankAccountNumber: "4012113520108", bankAccountName: "Test Owner" } });
+      const placed = await o.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: "BANK_TRANSFER" });
+      const view = await o.getTrackingView(placed.orderId);
+      assert.deepEqual(view?.bank, { bankName: "Equity Bank", accountNumber: "4012113520108", accountName: "Test Owner" });
+      // Ready-made: the method chosen at checkout is used, whatever the form says.
+      const p = await o.submitMomoPayment(placed.orderId, "BK123456", new Date(), { method: "MTN_MOMO" });
+      const pay = await db.payment.findUniqueOrThrow({ where: { id: p.id } });
+      assert.deepEqual([pay.method, pay.providerRef], ["BANK_TRANSFER", "bank:BK123456"]);
+      await o.verifyPayment(p.id, staff, new Date(), { amountReceivedRwf: 42000 });
+      const order = await db.order.findUniqueOrThrow({ where: { id: placed.orderId } });
+      assert.equal(order.amountPaidRwf, 42000);
+      assert.ok(order.confirmedAt);
+    });
+
+    it("a checkout sent twice (double tap) places one order", async () => {
+      await makeSet("M", 5);
+      const token = crypto.randomUUID();
+      const input = { ...contact(), checkoutToken: token, type: "CART" as const, paymentMethod: "CASH_ON_DELIVERY" as const, items: [{ outfitSlug: "test-dress", setLabel: "M", qty: 1 }] };
+      const [x, y] = await Promise.all([o.placeOrder(input), o.placeOrder(input)]);
+      const z = await o.placeOrder(input);
+      assert.equal(x.orderId, y.orderId);
+      assert.equal(x.orderId, z.orderId);
+      assert.equal(await m.db().order.count(), 1);
+      // A different form = a new order; a malformed token is ignored.
+      await o.placeOrder({ ...input, checkoutToken: crypto.randomUUID() });
+      await o.placeOrder({ ...input, checkoutToken: "not-a-token" });
+      assert.equal(await m.db().order.count(), 3);
+    });
+
     it("custom design: quote, accept, then deposit", async () => {
       const placed = await o.placeOrder(
         { ...contact(), type: "CUSTOM_DESIGN", description: "A long green kitenge dress", photoPaths: ["incoming/00000000-0000-4000-8000-000000000000"] },
@@ -955,6 +1052,31 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       await assert.rejects(c.createSimpleOutfit({ ...input, priceRwf: "0" }, admin, { clean }), /price/);
       await assert.rejects(c.createSimpleOutfit({ ...input, description: "x".repeat(301) }, admin, { clean }), /under 300/);
       await assert.rejects(m.createTemplate("sizes only", [{ key: "bust", label: "Bust" }], admin), /used by the shop/);
+    });
+
+    it("payment receipts: photos are cleaned, PDFs kept, anything else or over 5 MB refused", async () => {
+      const r = await import("@/lib/storage/payment-receipts");
+      const stage = async (bytes: Buffer, type: string) => {
+        const path = `incoming/${crypto.randomUUID()}`;
+        await c.uploadFile(c.CUSTOM_DESIGN_BUCKET, path, bytes, type);
+        return path;
+      };
+      const png = await sharp({ create: { width: 30, height: 40, channels: 3, background: "#a33" } }).png().toBuffer();
+      const photo = await r.storeReceipt(await stage(png, "image/png"), "order1");
+      assert.equal(photo.type, "image/webp");
+      assert.match(photo.path, /^receipts\/order1\/[0-9a-f-]{36}\.webp$/);
+      const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+      const pdf = await r.storeReceipt(await stage(pdfBytes, "application/pdf"), "order1");
+      assert.equal(pdf.type, "application/pdf");
+      assert.deepEqual(await c.downloadFile(c.CUSTOM_DESIGN_BUCKET, pdf.path), pdfBytes);
+
+      const fake = await stage(Buffer.from("<html><script>alert(1)</script></html>"), "application/pdf");
+      await assert.rejects(r.storeReceipt(fake, "order1"), /photo .* or a PDF/);
+      await assert.rejects(c.downloadFile(c.CUSTOM_DESIGN_BUCKET, fake)); // the staged original is always deleted
+      const big = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(r.MAX_RECEIPT_BYTES)]);
+      await assert.rejects(r.storeReceipt(await stage(big, "application/pdf"), "order1"), /larger than 5 MB/);
+      await assert.rejects(r.storeReceipt("receipts/order1/other.pdf", "order1"), /not found/);
+      await assert.rejects(r.storeReceipt(`incoming/${crypto.randomUUID()}`, "order1"), /not found/);
     });
 
     it("adds outfits as drafts with a free web address, and audits it", async () => {

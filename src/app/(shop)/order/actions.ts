@@ -51,6 +51,7 @@ export async function placeOrderAction(_prev: FormState, fd: FormData): Promise<
     zoneId: str(fd, "zoneId"),
     notes: str(fd, "notes") || undefined,
     consent: (fd.get("consent") === "on") as true,
+    checkoutToken: str(fd, "checkoutToken") || undefined,
   };
 
   let input: PlaceOrderInput;
@@ -61,7 +62,7 @@ export async function placeOrderAction(_prev: FormState, fd: FormData): Promise<
       type,
       outfitSlug: str(fd, "outfitSlug"),
       setLabel: str(fd, "setLabel"),
-      paymentMethod: (method === PaymentMethod.MTN_MOMO ? PaymentMethod.MTN_MOMO : method === PaymentMethod.CASH_ON_DELIVERY ? PaymentMethod.CASH_ON_DELIVERY : "") as PaymentMethod,
+      paymentMethod: parseMethod(method),
     };
   } else if (type === "MADE_TO_MEASURE") {
     const measurements: Record<string, string> = {};
@@ -73,7 +74,7 @@ export async function placeOrderAction(_prev: FormState, fd: FormData): Promise<
       ...contact,
       type,
       items: cartItems(str(fd, "cart")),
-      paymentMethod: (method === PaymentMethod.MTN_MOMO ? PaymentMethod.MTN_MOMO : method === PaymentMethod.CASH_ON_DELIVERY ? PaymentMethod.CASH_ON_DELIVERY : "") as PaymentMethod,
+      paymentMethod: parseMethod(method),
     };
   } else if (type === "CUSTOM_DESIGN") {
     input = { ...contact, type, description: str(fd, "description"), photoPaths: fd.getAll("photoPath").map(String).slice(0, 10) };
@@ -95,6 +96,12 @@ export async function placeOrderAction(_prev: FormState, fd: FormData): Promise<
   await rememberOrder(placed.orderId);
   // ?cart=1 empties the cart in the browser once the order is safely placed.
   redirect(type === "CART" ? "/track?placed=1&cart=1" : "/track?placed=1");
+}
+
+/** A checkout payment choice; anything else is refused by placeOrder. */
+function parseMethod(method: string): PaymentMethod {
+  const allowed: string[] = [PaymentMethod.CASH_ON_DELIVERY, PaymentMethod.MTN_MOMO, PaymentMethod.BANK_TRANSFER];
+  return (allowed.includes(method) ? method : "") as PaymentMethod;
 }
 
 /** The cart as the browser sent it; anything malformed becomes an empty cart (placeOrder then says so). */
@@ -172,11 +179,14 @@ export async function declineQuoteAction(_prev: FormState, fd: FormData): Promis
 
 export async function submitMomoAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const orderId = await currentOrderId();
-  const values = { reference: str(fd, "reference") };
+  const values = { reference: str(fd, "reference"), method: str(fd, "method") };
   if (!orderId) return { error: "Your session ended. Please look up your order again." };
   if (await rateLimited("trackAction")) return { error: "Too many attempts. Please try again later.", values };
   try {
-    await submitMomoPayment(orderId, values.reference);
+    await submitMomoPayment(orderId, values.reference, new Date(), {
+      receiptStagingPath: str(fd, "receiptPath") || null,
+      method: values.method === PaymentMethod.BANK_TRANSFER ? PaymentMethod.BANK_TRANSFER : PaymentMethod.MTN_MOMO,
+    });
   } catch (error) {
     if (error instanceof PaymentError) return { error: error.message, values };
     throw error;

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, type Tx } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { normalizePhone } from "@/lib/phone";
-import { isMomoConfigured, readyMadeMethods } from "@/lib/orders/place";
+import { isBankConfigured, isMomoConfigured, readyMadeMethods } from "@/lib/orders/place";
 import { EXCHANGE_DAYS_MAX, EXCHANGE_DAYS_MIN } from "@/lib/orders/exchange";
 import type { PaymentMethod } from "@/generated/prisma/enums";
 
@@ -173,25 +173,37 @@ export async function updateExchangeDays(input: Record<string, string>, admin: A
  * is offered only while both are filled in). Clients send MoMo payments
  * themselves and type the transaction ID; the admin checks it on the phone.
  */
-export async function updatePayments(input: { cash: boolean; momoNumber: string; momoAccountName: string }, admin: Admin) {
+export async function updatePayments(
+  input: { cash: boolean; momoNumber: string; momoAccountName: string; bankName?: string; bankAccountNumber?: string; bankAccountName?: string },
+  admin: Admin,
+) {
   const momoNumber = optionalPhone(input.momoNumber, "MoMo number");
   const momoAccountName = input.momoAccountName.trim() || null;
   if (momoAccountName && momoAccountName.length > 100) throw new SettingsError("Keep the account name under 100 characters.");
   if (Boolean(momoNumber) !== Boolean(momoAccountName)) {
     throw new SettingsError("Enter both the MoMo number and the name it is registered to, or leave both empty.");
   }
+  // Bank transfer: all three or none. Account numbers: digits (spaces and dashes allowed).
+  const bankName = (input.bankName ?? "").trim() || null;
+  const bankAccountNumber = (input.bankAccountNumber ?? "").replace(/[\s-]/g, "") || null;
+  const bankAccountName = (input.bankAccountName ?? "").trim() || null;
+  const bankFilled = [bankName, bankAccountNumber, bankAccountName].filter(Boolean).length;
+  if (bankFilled !== 0 && bankFilled !== 3) throw new SettingsError("Enter the bank, the account number and the account name, or leave all three empty.");
+  if (bankAccountNumber && !/^\d{6,24}$/.test(bankAccountNumber)) throw new SettingsError("Check the bank account number: digits only.");
+  if ((bankName?.length ?? 0) > 60 || (bankAccountName?.length ?? 0) > 100) throw new SettingsError("Keep the bank and account names short.");
   await getSettings();
   await db().$transaction(async (tx) => {
     const before = await tx.settings.findUniqueOrThrow({ where: { id: 1 } });
     const others = before.enabledPaymentMethods.filter((m) => m !== "CASH_ON_DELIVERY");
     const enabledPaymentMethods: PaymentMethod[] = input.cash ? ["CASH_ON_DELIVERY", ...others] : others;
-    const next = { enabledPaymentMethods, momoNumber, momoAccountName };
+    const next = { enabledPaymentMethods, momoNumber, momoAccountName, bankName, bankAccountNumber, bankAccountName };
     if (before.ordersOpen && readyMadeMethods(next).length === 0) {
       throw new SettingsError("Orders are open: keep at least one way to pay, or close orders first.");
     }
     await tx.settings.update({ where: { id: 1 }, data: next });
-    const parts = [`cash ${input.cash ? "on" : "off"}`, `MoMo ${isMomoConfigured(next) ? "on" : "off"}`];
+    const parts = [`cash ${input.cash ? "on" : "off"}`, `MoMo ${isMomoConfigured(next) ? "on" : "off"}`, `bank transfer ${isBankConfigured(next) ? "on" : "off"}`];
     if (before.momoNumber !== momoNumber) parts.push("MoMo number changed");
+    if (before.bankAccountNumber !== bankAccountNumber) parts.push("bank account changed");
     await log(tx, admin, "SETTINGS_CHANGED", `Payment methods changed (${parts.join(", ")})`);
   });
 }

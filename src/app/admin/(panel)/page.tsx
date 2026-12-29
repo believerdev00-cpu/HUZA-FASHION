@@ -226,14 +226,14 @@ async function Dashboard() {
                     href={`/admin/orders/${p.orderId}`}
                     className="flex items-center gap-3 rounded-xl border border-border bg-surface p-3 shadow-card transition-colors hover:border-gold"
                   >
-                    <span className={`grid size-10 shrink-0 place-items-center rounded-full text-xs font-bold ${p.method === "MTN_MOMO" ? "bg-gold/30 text-ink" : "bg-emerald-100 text-emerald-800"}`}>
-                      {p.method === "MTN_MOMO" ? "MoMo" : "Cash"}
+                    <span className={`grid size-10 shrink-0 place-items-center rounded-full text-xs font-bold ${p.method === "CASH_ON_DELIVERY" ? "bg-emerald-100 text-emerald-800" : "bg-gold/30 text-ink"}`}>
+                      {p.method === "MTN_MOMO" ? "MoMo" : p.method === "BANK_TRANSFER" ? "Bank" : "Cash"}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block font-semibold tabular-nums">{formatRwf(p.amountRwf)}</span>
                       <span className="block truncate font-mono text-xs text-muted">
                         {p.trackingCode}
-                        {p.method === "MTN_MOMO" && p.momoId ? ` · ${p.momoId}` : ""}
+                        {p.method !== "CASH_ON_DELIVERY" && p.momoId ? ` · ${p.momoId}` : ""}
                       </span>
                     </span>
                   </Link>

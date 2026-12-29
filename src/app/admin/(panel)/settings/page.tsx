@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { requireAdmin } from "@/lib/auth/admin";
 import { listZones, readiness } from "@/lib/admin/settings";
 import { getSettings } from "@/lib/settings";
-import { isMomoConfigured } from "@/lib/orders/place";
+import { isBankConfigured, isMomoConfigured } from "@/lib/orders/place";
 import { formatRwf } from "@/lib/format";
 import { channelsOn, emailStatus } from "@/lib/notify";
 import { ButtonForm } from "../form-bits";
@@ -109,10 +109,10 @@ async function Settings() {
           Payment methods
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Now offered: {[s.enabledPaymentMethods.includes("CASH_ON_DELIVERY") && "cash on delivery", isMomoConfigured(s) && "MTN MoMo"].filter(Boolean).join(", ") || "none"}.
+          Now offered: {[s.enabledPaymentMethods.includes("CASH_ON_DELIVERY") && "cash on delivery", isMomoConfigured(s) && "MTN MoMo", isBankConfigured(s) && "bank transfer"].filter(Boolean).join(", ") || "none"}.
         </p>
         <div className="mt-3">
-          <PaymentsForm cash={s.enabledPaymentMethods.includes("CASH_ON_DELIVERY")} momoNumber={s.momoNumber} momoAccountName={s.momoAccountName} />
+          <PaymentsForm cash={s.enabledPaymentMethods.includes("CASH_ON_DELIVERY")} momoNumber={s.momoNumber} momoAccountName={s.momoAccountName} bank={{ name: s.bankName, number: s.bankAccountNumber, accountName: s.bankAccountName }} />
         </div>
       </section>
 

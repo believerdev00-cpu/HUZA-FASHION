@@ -3,7 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { requireAdmin } from "@/lib/auth/admin";
-import { inStage, listOrders, needsWork } from "@/lib/orders/admin-queries";
+import { inStage, listOrders, needsWork, PAYMENT_STATES, type PaymentState } from "@/lib/orders/admin-queries";
 import { STAGES, STAGE_TEXT, type Stage } from "@/lib/orders/stage";
 import { nowMs, OrderCardLink, TYPE_LABEL } from "../ui";
 
@@ -18,6 +18,14 @@ export default function OrdersPage(props: PageProps<"/admin/orders">) {
 }
 
 const TYPES = ["READY_MADE", "MADE_TO_MEASURE", "CUSTOM_DESIGN"] as const;
+const PAYMENT_LABEL: Record<PaymentState, string> = {
+  pending: "Pending verification",
+  approved: "Paid",
+  rejected: "Rejected",
+  unpaid: "Unpaid",
+  cod: "Cash on delivery",
+  no_price: "No price yet",
+};
 type TypeKey = (typeof TYPES)[number];
 
 async function Orders({ searchParams }: PageProps<"/admin/orders">) {
@@ -26,19 +34,23 @@ async function Orders({ searchParams }: PageProps<"/admin/orders">) {
   const stage = STAGES.includes(q.stage as Stage) ? (q.stage as Stage) : null;
   const type = TYPES.includes(q.type as TypeKey) ? (q.type as TypeKey) : null;
   const showClosed = q.closed === "1";
+  const pay = PAYMENT_STATES.includes(q.pay as PaymentState) ? (q.pay as PaymentState) : null;
 
   const all = await listOrders();
   const orders = all
-    .filter((o) => (stage ? inStage(o, stage) : showClosed || needsWork(o)))
-    .filter((o) => !type || o.type === type);
+    .filter((o) => (stage ? inStage(o, stage) : showClosed || pay !== null || needsWork(o)))
+    .filter((o) => !type || o.type === type)
+    .filter((o) => !pay || o.payment === pay);
   const now = nowMs();
 
-  const href = (next: { stage?: Stage | null; type?: TypeKey | null; closed?: boolean }) => {
+  const href = (next: { stage?: Stage | null; type?: TypeKey | null; closed?: boolean; pay?: PaymentState | null }) => {
     const p = new URLSearchParams();
     const s = next.stage === undefined ? stage : next.stage;
     const t = next.type === undefined ? type : next.type;
+    const py = next.pay === undefined ? pay : next.pay;
     if (s) p.set("stage", s);
     if (t) p.set("type", t);
+    if (py) p.set("pay", py);
     if (next.closed ?? showClosed) p.set("closed", "1");
     const qs = p.toString();
     return `/admin/orders${qs ? `?${qs}` : ""}`;
@@ -58,6 +70,16 @@ async function Orders({ searchParams }: PageProps<"/admin/orders">) {
         {TYPES.map((t) => (
           <Link key={t} href={href({ type: t })} className={chip(type === t)}>
             {TYPE_LABEL[t]}
+          </Link>
+        ))}
+      </nav>
+      <nav aria-label="Filter by payment" className="mt-2 flex flex-wrap gap-2">
+        <Link href={href({ pay: null })} className={chip(!pay)}>
+          All payments
+        </Link>
+        {PAYMENT_STATES.map((p) => (
+          <Link key={p} href={href({ pay: p })} className={chip(pay === p)}>
+            {PAYMENT_LABEL[p]}
           </Link>
         ))}
       </nav>

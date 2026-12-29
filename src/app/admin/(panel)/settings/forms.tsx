@@ -141,7 +141,17 @@ export function ExchangeForm({ days, min, max }: { days: number | null; min: num
   );
 }
 
-export function PaymentsForm({ cash, momoNumber, momoAccountName }: { cash: boolean; momoNumber: string | null; momoAccountName: string | null }) {
+export function PaymentsForm({
+  cash,
+  momoNumber,
+  momoAccountName,
+  bank,
+}: {
+  cash: boolean;
+  momoNumber: string | null;
+  momoAccountName: string | null;
+  bank: { name: string | null; number: string | null; accountName: string | null };
+}) {
   const [state, action] = useActionState<ActionResult, FormData>(paymentsAction, {});
   return (
     <form action={action} className="grid gap-4">
@@ -152,8 +162,8 @@ export function PaymentsForm({ cash, momoNumber, momoAccountName }: { cash: bool
       <fieldset className="grid gap-3 rounded-md border border-border p-3">
         <legend className="px-1 font-medium">MTN Mobile Money</legend>
         <p className="text-sm text-muted">
-          Clients send the money to this number and type the transaction ID; you check it on the phone and confirm it in the order. Leave both
-          empty to turn MoMo off.
+          Clients send the money to this number, then type the transaction ID and/or upload the receipt; you check it in the MoMo account and
+          approve it in the order. Leave both empty to turn MoMo off.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="MoMo number">
@@ -161,6 +171,24 @@ export function PaymentsForm({ cash, momoNumber, momoAccountName }: { cash: bool
           </Field>
           <Field label="Registered name" hint="Shown to clients so they can check before sending.">
             <input name="momoAccountName" maxLength={100} defaultValue={momoAccountName ?? ""} className={inputClass} />
+          </Field>
+        </div>
+      </fieldset>
+      <fieldset className="grid gap-3 rounded-md border border-border p-3">
+        <legend className="px-1 font-medium">Bank transfer</legend>
+        <p className="text-sm text-muted">
+          Clients transfer to this account and upload the receipt; you check the bank statement and approve it in the order. Leave all three
+          empty to turn bank transfer off.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Bank">
+            <input name="bankName" maxLength={60} defaultValue={bank.name ?? ""} placeholder="e.g. Equity Bank" className={inputClass} />
+          </Field>
+          <Field label="Account number">
+            <input name="bankAccountNumber" inputMode="numeric" maxLength={30} defaultValue={bank.number ?? ""} className={inputClass} />
+          </Field>
+          <Field label="Account name">
+            <input name="bankAccountName" maxLength={100} defaultValue={bank.accountName ?? ""} className={inputClass} />
           </Field>
         </div>
       </fieldset>

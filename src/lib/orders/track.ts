@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { normalizePhone } from "@/lib/phone";
 import { normalizeTrackingCode } from "@/lib/orders/tracking-code";
-import { isMomoConfigured } from "@/lib/orders/place";
+import { isBankConfigured, isMomoConfigured } from "@/lib/orders/place";
 import { depositAmount, nextPaymentDue } from "@/lib/orders/money";
 import { exchangeWindow, type ExchangeWindow } from "@/lib/orders/exchange";
 import {
@@ -57,10 +57,14 @@ export type TrackingView = {
     paymentMethod: PaymentMethod | null;
   };
   nextDue: { kind: PaymentKind; amountRwf: number } | null;
-  pendingPayment: { kind: PaymentKind; amountRwf: number; submittedAt: Date } | null;
-  lastRejected: { kind: PaymentKind; at: Date } | null;
+  pendingPayment: { kind: PaymentKind; amountRwf: number; submittedAt: Date; method: PaymentMethod; withReceipt: boolean } | null;
+  /** The last payment Huza did not accept, with the message for the client. */
+  lastRejected: { kind: PaymentKind; at: Date; note: string | null } | null;
+  /** Payments Huza has confirmed (counted in money.paidRwf). */
+  approvedCount: number;
   quote: { priceRwf: number | null; note: string | null; sentAt: Date | null; acceptedAt: Date | null } | null;
   momo: { number: string; accountName: string } | null;
+  bank: { bankName: string; accountNumber: string; accountName: string } | null;
   cancelled: { at: Date | null; reason: "by_huza" | "not_confirmed" | "quote_expired" | "declined" | "refused" } | null;
   timeline: { status: OrderStatus; at: Date }[];
   /** Ready-made after delivery: the size-exchange window (src/lib/orders/exchange.ts). */
@@ -93,7 +97,7 @@ export async function getTrackingView(orderId: string): Promise<TrackingView | n
         items: { select: { outfitName: true, setLabel: true, quantity: true, unitPriceRwf: true }, orderBy: { id: "asc" } },
         payments: {
           where: { kind: { not: PaymentKind.REFUND } },
-          select: { kind: true, amountRwf: true, status: true, createdAt: true },
+          select: { kind: true, amountRwf: true, status: true, createdAt: true, method: true, receiptPath: true, rejectNote: true },
           orderBy: { createdAt: "desc" },
         },
         auditEvents: {
@@ -109,6 +113,7 @@ export async function getTrackingView(orderId: string): Promise<TrackingView | n
 
   const pending = order.payments.find((p) => p.status === PaymentStatus.PENDING) ?? null;
   const rejected = order.payments.find((p) => p.status === PaymentStatus.FAILED) ?? null;
+  const approvedCount = order.payments.filter((p) => p.status === PaymentStatus.SUCCEEDED).length;
   const money = { type: order.type, totalRwf: order.totalRwf, amountPaidRwf: order.amountPaidRwf, depositPercent: order.depositPercent };
 
   // Status history for the client: when each status started (no staff names).
@@ -142,13 +147,20 @@ export async function getTrackingView(orderId: string): Promise<TrackingView | n
       paymentMethod: order.paymentMethod,
     },
     nextDue: closed ? null : nextPaymentDue(money),
-    pendingPayment: pending ? { kind: pending.kind, amountRwf: pending.amountRwf, submittedAt: pending.createdAt } : null,
-    lastRejected: rejected && !pending ? { kind: rejected.kind, at: rejected.createdAt } : null,
+    pendingPayment: pending
+      ? { kind: pending.kind, amountRwf: pending.amountRwf, submittedAt: pending.createdAt, method: pending.method, withReceipt: Boolean(pending.receiptPath) }
+      : null,
+    // Only when it is the latest attempt (a later approved payment replaces it).
+    lastRejected: rejected && !pending && order.payments[0] === rejected ? { kind: rejected.kind, at: rejected.createdAt, note: rejected.rejectNote } : null,
+    approvedCount,
     quote:
       order.type === OrderType.CUSTOM_DESIGN
         ? { priceRwf: order.subtotalRwf, note: order.quoteNote, sentAt: order.priceSentAt, acceptedAt: order.quoteAcceptedAt }
         : null,
     momo: isMomoConfigured(settings) ? { number: settings.momoNumber!.trim(), accountName: settings.momoAccountName!.trim() } : null,
+    bank: isBankConfigured(settings)
+      ? { bankName: settings.bankName!.trim(), accountNumber: settings.bankAccountNumber!.trim(), accountName: settings.bankAccountName!.trim() }
+      : null,
     cancelled:
       order.status === OrderStatus.CANCELLED
         ? {

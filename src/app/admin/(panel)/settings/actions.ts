@@ -88,7 +88,17 @@ export async function exchangeDaysAction(_prev: ActionResult, fd: FormData): Pro
 
 export async function paymentsAction(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   return run(async (admin) => {
-    await updatePayments({ cash: fd.get("cash") === "on", momoNumber: str(fd, "momoNumber"), momoAccountName: str(fd, "momoAccountName") }, admin);
+    await updatePayments(
+      {
+        cash: fd.get("cash") === "on",
+        momoNumber: str(fd, "momoNumber"),
+        momoAccountName: str(fd, "momoAccountName"),
+        bankName: str(fd, "bankName"),
+        bankAccountNumber: str(fd, "bankAccountNumber"),
+        bankAccountName: str(fd, "bankAccountName"),
+      },
+      admin,
+    );
     return "Saved.";
   });
 }

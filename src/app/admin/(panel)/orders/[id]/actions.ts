@@ -55,9 +55,11 @@ export async function sendQuoteAction(_prev: ActionResult, fd: FormData): Promis
 
 export async function verifyPaymentAction(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   return runOrderAction(fd, async (admin, orderId) => {
-    if (fd.get("found") !== "yes") throw new PaymentError("not_found", "Tick the box once you have found the transaction in the MoMo statement.");
-    const p = await verifyPayment(await paymentOfOrder(fd, orderId), admin);
-    return `Payment of ${formatRwf(p.amountRwf)} marked as received.`;
+    if (fd.get("found") !== "yes") throw new PaymentError("not_found", "Tick the box once you have found the payment in Huza's account.");
+    const received = amount(str(fd, "amountReceived"));
+    if (Number.isNaN(received)) throw new PaymentError("amount_short", "Enter the amount you found, in RWF.");
+    const p = await verifyPayment(await paymentOfOrder(fd, orderId), admin, new Date(), { amountReceivedRwf: received, reference: str(fd, "reference") });
+    return `Payment of ${formatRwf(p.amountRwf)} approved. The client sees it as paid.`;
   });
 }
 
@@ -74,8 +76,8 @@ export async function rejectPaymentAction(_prev: ActionResult, fd: FormData): Pr
   return runOrderAction(fd, async (admin, orderId) => {
     const reason = str(fd, "reason");
     if (!(reason in REJECT_REASONS)) throw new PaymentError("not_found", "Choose why the payment is not right.");
-    await rejectPayment(await paymentOfOrder(fd, orderId), reason as RejectReason, admin);
-    return "Payment marked as not received. The client is asked to check the transaction ID.";
+    await rejectPayment(await paymentOfOrder(fd, orderId), reason as RejectReason, admin, str(fd, "note"));
+    return "Payment rejected. The client sees your reason on their tracking page and can pay again.";
   });
 }
 

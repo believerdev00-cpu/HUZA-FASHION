@@ -169,7 +169,7 @@ async function loadShopInfo(): Promise<ShopInfo> {
 export type OrderOptions = {
   ordersOpen: boolean;
   zones: { id: string; name: string; feeRwf: number }[];
-  readyMadeMethods: ("CASH_ON_DELIVERY" | "MTN_MOMO")[];
+  readyMadeMethods: ("CASH_ON_DELIVERY" | "MTN_MOMO" | "BANK_TRANSFER")[];
   momoConfigured: boolean;
   depositPercent: number;
   retentionDays: number;

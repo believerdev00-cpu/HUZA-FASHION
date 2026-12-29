@@ -20,7 +20,8 @@ export const BUCKETS = {
   [CUSTOM_DESIGN_BUCKET]: {
     public: false,
     fileSizeLimit: 10 * 1024 * 1024, // must match MAX_UPLOAD_BYTES in custom-design-photos.ts
-    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"],
+    // PDFs: MoMo payment receipts only (src/lib/storage/payment-receipts.ts).
+    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"],
   },
 } as const;
 
