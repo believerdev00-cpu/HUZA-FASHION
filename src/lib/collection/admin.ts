@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db, type Tx } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
-import { CollectionError, measurementsSchema, parseTemplateFields, type TemplateFields } from "@/lib/collection/templates";
+import { CollectionError, measurementsSchema, parseTemplateFields, SIZES_ONLY_TEMPLATE, type TemplateFields } from "@/lib/collection/templates";
 import { outfitPhotoUrl } from "@/lib/collection/photo-url";
 import { SLUG_PATTERN, slugify } from "@/lib/collection/slug";
 import { OUTFIT_BUCKET, removeFiles } from "@/lib/storage";
-import { createUploadSlot, InvalidPhotoError, moveCleanCopy } from "@/lib/storage/custom-design-photos";
+import { createUploadSlot, InvalidPhotoError, isStagingPath, moveCleanCopy } from "@/lib/storage/custom-design-photos";
 
 // COLLECTION MANAGEMENT (admin only; callers check the login with
 // requireAdmin). Every change writes an audit row in the same transaction.
@@ -23,7 +23,10 @@ import { createUploadSlot, InvalidPhotoError, moveCleanCopy } from "@/lib/storag
 export { CollectionError };
 
 type Admin = { id: string };
-export const MAX_PHOTOS_PER_OUTFIT = 8;
+/** The owner's rule: at most 4 photos per outfit (older outfits with more keep theirs). */
+export const MAX_PHOTOS_PER_OUTFIT = 4;
+export const MAX_SIZES_PER_OUTFIT = 12;
+export const SHORT_DESCRIPTION_MAX = 300;
 const MAX_STOCK_CHANGE = 1000;
 
 const AUDIENCES = ["WOMEN", "MEN", "CHILDREN"] as const;
@@ -108,6 +111,125 @@ export async function createOutfit(input: OutfitInput, admin: Admin): Promise<{ 
     await log(tx, admin, outfit.id, `Outfit "${data.name}" added as a draft`);
     return outfit;
   }));
+}
+
+// ─── Simple "Add outfit" (photos, name, short description, price, sizes) ──
+
+const simpleSchema = z.object({
+  name: z.string().trim().min(1, "Enter the outfit's name").max(120, "Keep the name under 120 characters"),
+  description: z
+    .string()
+    .trim()
+    .min(1, "Write a short description")
+    .max(SHORT_DESCRIPTION_MAX, `Keep the description under ${SHORT_DESCRIPTION_MAX} characters`),
+  priceRwf: z.coerce
+    .number("Enter the price in RWF")
+    .int("Enter the price in whole RWF")
+    .min(1, "Enter the price in RWF")
+    .max(10_000_000, "Check the price"),
+  featured: z.boolean(),
+  sizes: z
+    .array(z.object({ label: labelSchemaFor(), stock: z.union([z.string(), z.number()]) }))
+    .min(1, "Add at least one size, e.g. M")
+    .max(MAX_SIZES_PER_OUTFIT, `At most ${MAX_SIZES_PER_OUTFIT} sizes`),
+  photoPaths: z
+    .array(z.string())
+    .min(1, "Add at least one photo")
+    .max(MAX_PHOTOS_PER_OUTFIT, `At most ${MAX_PHOTOS_PER_OUTFIT} photos`),
+});
+
+export type SimpleOutfitInput = z.input<typeof simpleSchema>;
+
+function labelSchemaFor() {
+  return z.string().trim().toUpperCase().min(1, "Enter each size name, e.g. M").max(10, "Keep each size name under 10 characters");
+}
+
+type CleanPhoto = { path: string; width: number; height: number };
+
+/**
+ * One step: the outfit goes on the Collection at once (and on the home page
+ * if featured). Photos were uploaded to the private staging area first; they
+ * are cleaned (metadata removed) before the database is touched, and removed
+ * again if saving fails.
+ */
+export async function createSimpleOutfit(
+  input: SimpleOutfitInput,
+  admin: Admin,
+  deps: { clean?: (stagingPath: string, finalPath: string) => Promise<CleanPhoto> } = {},
+): Promise<{ id: string; slug: string }> {
+  const parsed = simpleSchema.safeParse(input);
+  if (!parsed.success) fail(parsed);
+  const d = parsed.data;
+
+  const sizes = d.sizes.map((sz) => {
+    const stock = stockSchema.safeParse(sz.stock === "" ? 0 : sz.stock);
+    if (!stock.success) fail(stock);
+    return { label: sz.label, stock: stock.data };
+  });
+  const labels = sizes.map((sz) => sz.label);
+  const repeated = labels.find((l, i) => labels.indexOf(l) !== i);
+  if (repeated) throw new CollectionError(`Size ${repeated} is listed twice.`);
+  const paths = [...new Set(d.photoPaths)];
+  if (!paths.every(isStagingPath)) throw new CollectionError("A photo upload was not found. Add the photos again.");
+
+  const outfitId = randomUUID();
+  const clean = deps.clean ?? ((p: string, f: string) => moveCleanCopy(p, OUTFIT_BUCKET, f));
+  const photos: CleanPhoto[] = [];
+  try {
+    for (const p of paths) photos.push(await clean(p, `${outfitId}/${randomUUID()}.webp`));
+  } catch (e) {
+    await removeFilesQuietly(photos.map((p) => p.path));
+    if (e instanceof InvalidPhotoError) throw new CollectionError(e.message);
+    throw e;
+  }
+
+  try {
+    return await slugRace(() =>
+      db().$transaction(async (tx) => {
+        const template = await tx.measurementTemplate.upsert({
+          where: { name_version: { name: SIZES_ONLY_TEMPLATE, version: 1 } },
+          create: { name: SIZES_ONLY_TEMPLATE, version: 1, fields: [], retired: true },
+          update: {},
+          select: { id: true },
+        });
+        const base = slugify(d.name);
+        if (!base) throw new CollectionError("Use letters or numbers in the name.");
+        let slug = base;
+        for (let n = 2; !(await freeSlug(tx, slug)); n++) slug = `${base.slice(0, 75)}-${n}`;
+
+        const outfit = await tx.outfit.create({
+          data: {
+            id: outfitId,
+            slug,
+            name: d.name,
+            description: d.description,
+            fabric: "",
+            audience: "WOMEN",
+            priceRwf: d.priceRwf,
+            featured: d.featured,
+            status: "PUBLISHED",
+            templateId: template.id,
+            photos: {
+              create: photos.map((p, i) => ({ storagePath: p.path, alt: d.name, width: p.width, height: p.height, sortOrder: i })),
+            },
+            sets: { create: sizes.map((sz) => ({ label: sz.label, measurements: {}, stockAvailable: sz.stock })) },
+          },
+          select: { id: true, slug: true },
+        });
+        const where = d.featured ? "Collection and home page" : "Collection";
+        await log(
+          tx,
+          admin,
+          outfit.id,
+          `Outfit "${d.name}" added to the ${where}: ${photos.length} photo(s), sizes ${sizes.map((sz) => `${sz.label} (${sz.stock})`).join(", ")}`,
+        );
+        return outfit;
+      }),
+    );
+  } catch (e) {
+    await removeFilesQuietly(photos.map((p) => p.path));
+    throw e;
+  }
 }
 
 /** Two saves taking the same web address at the same moment: the database refuses the second. */

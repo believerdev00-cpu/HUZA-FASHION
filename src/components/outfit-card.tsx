@@ -30,9 +30,12 @@ export function OutfitCard({ outfit, badge, eager }: { outfit: CatalogOutfit; ba
       <div className="mt-3 px-0.5">
         <h3 className="font-display text-xl font-semibold leading-tight transition-colors group-hover:text-brand">{outfit.name}</h3>
         <p className="mt-0.5 text-sm text-muted">
-          <span className="font-semibold text-foreground">{formatRwf(outfit.priceRwf)}</span> · {AUDIENCE_LABEL[outfit.audience]}
+          <span className="font-semibold text-foreground">{formatRwf(outfit.priceRwf)}</span>
+          {!outfit.sizesOnly && <> · {AUDIENCE_LABEL[outfit.audience]}</>}
         </p>
-        {soldOut && <p className="mt-1 text-xs text-muted">Ready-made sold out · made to measure available</p>}
+        {soldOut && (
+          <p className="mt-1 text-xs text-muted">{outfit.sizesOnly ? "Sold out" : "Ready-made sold out · made to measure available"}</p>
+        )}
       </div>
     </Link>
   );

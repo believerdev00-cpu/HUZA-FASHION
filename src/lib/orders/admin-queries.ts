@@ -84,7 +84,8 @@ export async function listOrders(now = new Date()): Promise<OrderCard[]> {
       trackingCode: true,
       createdAt: true,
       deliveryZoneName: true,
-      items: { select: { outfitName: true, setLabel: true }, take: 1 },
+      items: { select: { outfitName: true, setLabel: true }, orderBy: { id: "asc" }, take: 1 },
+      _count: { select: { items: true } },
     },
     orderBy: { createdAt: "asc" },
     take: LIST_LIMIT,
@@ -95,7 +96,7 @@ export async function listOrders(now = new Date()): Promise<OrderCard[]> {
     trackingCode: o.trackingCode,
     type: o.type,
     stage: stageOf(o),
-    title: o.items[0]?.outfitName ?? "Order",
+    title: (o.items[0]?.outfitName ?? "Order") + (o._count.items > 1 ? ` + ${o._count.items - 1} more` : ""),
     size: o.items[0]?.setLabel ?? null,
     deliveryZone: o.deliveryZoneName,
     createdAt: o.createdAt,
@@ -131,7 +132,7 @@ export async function getOrder(orderId: string) {
       deliveredAt: true,
       exchangeDays: true,
       assignedTo: { select: { id: true, name: true, phone: true } },
-      items: { select: { outfitName: true, setLabel: true, fabric: true, measurements: { select: { values: true } } } },
+      items: { select: { outfitName: true, setLabel: true, fabric: true, quantity: true, measurements: { select: { values: true } } }, orderBy: { id: "asc" } },
     },
   });
 
@@ -173,6 +174,7 @@ export async function getOrder(orderId: string) {
     items: order.items.map((i) => ({
       name: i.outfitName,
       size: i.setLabel,
+      quantity: i.quantity,
       fabric: i.fabric,
       measurements: (i.measurements?.values as Record<string, number> | undefined) ?? null,
     })),

@@ -45,7 +45,7 @@ export type TrackingView = {
   type: OrderType;
   status: OrderStatus;
   placedAt: Date;
-  items: { name: string; size: string | null }[];
+  items: { name: string; size: string | null; quantity: number; lineRwf: number | null }[];
   deliveryZone: string | null;
   money: {
     subtotalRwf: number | null;
@@ -90,7 +90,7 @@ export async function getTrackingView(orderId: string): Promise<TrackingView | n
         cancelReason: true,
         deliveredAt: true,
         exchangeDays: true,
-        items: { select: { outfitName: true, setLabel: true } },
+        items: { select: { outfitName: true, setLabel: true, quantity: true, unitPriceRwf: true }, orderBy: { id: "asc" } },
         payments: {
           where: { kind: { not: PaymentKind.REFUND } },
           select: { kind: true, amountRwf: true, status: true, createdAt: true },
@@ -124,7 +124,12 @@ export async function getTrackingView(orderId: string): Promise<TrackingView | n
     type: order.type,
     status: order.status,
     placedAt: order.createdAt,
-    items: order.items.map((i) => ({ name: i.outfitName, size: i.setLabel })),
+    items: order.items.map((i) => ({
+      name: i.outfitName,
+      size: i.setLabel,
+      quantity: i.quantity,
+      lineRwf: i.unitPriceRwf === null ? null : i.unitPriceRwf * i.quantity,
+    })),
     deliveryZone: order.deliveryZoneName,
     money: {
       subtotalRwf: order.subtotalRwf,

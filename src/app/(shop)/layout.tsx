@@ -10,6 +10,7 @@ import {
   MobileMenu,
   MobileNav,
 } from "@/components/site-nav";
+import { CartLink } from "@/components/cart-link";
 
 export default function ShopLayout({ children }: LayoutProps<"/">) {
   return (
@@ -26,9 +27,12 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
           <Suspense fallback={<DesktopLinks />}>
             <DesktopNav />
           </Suspense>
-          <Suspense fallback={<MobileMenu />}>
-            <MobileNav />
-          </Suspense>
+          <div className="flex items-center gap-3">
+            <CartLink />
+            <Suspense fallback={<MobileMenu />}>
+              <MobileNav />
+            </Suspense>
+          </div>
         </div>
       </header>
       <div id="main" className="flex flex-1 flex-col">

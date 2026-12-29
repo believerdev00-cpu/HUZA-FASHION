@@ -13,6 +13,7 @@ import {
   CollectionError,
   createOutfit,
   createPhotoSlot,
+  createSimpleOutfit,
   deleteOutfit,
   deletePhoto,
   deleteSet,
@@ -73,6 +74,32 @@ export async function saveOutfitAction(_prev: ActionResult, fd: FormData): Promi
     return "Outfit added as a draft.";
   });
   if (created.id) redirect(`/admin/collection/${created.id}?added=1`);
+  return result;
+}
+
+/** The simple Add outfit form: photos, name, short description, price, sizes, Home page. Goes live at once. */
+export async function addSimpleOutfitAction(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  const labels = fd.getAll("sizeLabel").map(String);
+  const stocks = fd.getAll("sizeStock").map(String);
+  const created = { id: "" };
+  const result = await run(async (admin) => {
+    const outfit = await createSimpleOutfit(
+      {
+        name: str(fd, "name"),
+        description: str(fd, "description"),
+        priceRwf: str(fd, "priceRwf").replace(/[\s,]/g, ""),
+        featured: fd.get("featured") === "on",
+        sizes: labels
+          .map((label, i) => ({ label: label.trim(), stock: (stocks[i] ?? "").trim() }))
+          .filter((sz) => sz.label !== "" || sz.stock !== ""),
+        photoPaths: fd.getAll("photoPath").map(String).slice(0, 10),
+      },
+      admin,
+    );
+    created.id = outfit.id;
+    return "Outfit added.";
+  });
+  if (created.id) redirect(`/admin/collection/${created.id}?added=${fd.get("featured") === "on" ? "home" : "live"}`);
   return result;
 }
 

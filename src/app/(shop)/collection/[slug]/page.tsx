@@ -65,9 +65,14 @@ async function OutfitDetails({ params }: { params: Params }) {
         <h1 className="text-4xl sm:text-5xl">{outfit.name}</h1>
         <p className="mt-2 text-xl">{formatRwf(outfit.priceRwf)}</p>
         <p className="mt-4 text-muted">{outfit.description}</p>
+        {!outfit.sizesOnly && (
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Fabric</dt>
-          <dd>{outfit.fabric}</dd>
+          {outfit.fabric && (
+            <>
+              <dt className="text-muted">Fabric</dt>
+              <dd>{outfit.fabric}</dd>
+            </>
+          )}
           <dt className="text-muted">For</dt>
           <dd>{AUDIENCE_LABEL[outfit.audience]}</dd>
           {outfit.occasions.length > 0 && (
@@ -77,9 +82,12 @@ async function OutfitDetails({ params }: { params: Params }) {
             </>
           )}
         </dl>
+        )}
 
         <SizePicker
           slug={outfit.slug}
+          name={outfit.name}
+          sizesOnly={outfit.sizesOnly}
           templateName={outfit.templateName}
           fields={outfit.fields}
           sets={outfit.sets}

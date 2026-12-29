@@ -35,6 +35,8 @@ export type CatalogOutfit = {
   photos: CatalogPhoto[];
   templateName: string;
   fields: TemplateFields;
+  /** Added with the simple form: sizes are names only (no measurements, fabric or audience). */
+  sizesOnly: boolean;
   sets: CatalogSet[];
 };
 
@@ -80,6 +82,7 @@ export async function getFitTemplates(): Promise<{ name: string; fields: Templat
   const outfits = await getCollection();
   const byName = new Map<string, Map<string, string>>();
   for (const o of outfits) {
+    if (o.fields.length === 0) continue; // sold by size name only
     // An outfit may use an older version of a template; the form asks for
     // every key any version uses, so all of them can be matched.
     const fields = byName.get(o.templateName) ?? new Map<string, string>();
@@ -122,6 +125,7 @@ async function loadCollection(): Promise<CatalogOutfit[]> {
     }),
     templateName: o.template.name,
     fields: parseTemplateFields(o.template.fields),
+    sizesOnly: parseTemplateFields(o.template.fields).length === 0,
     sets: o.sets.map((s) => ({
       label: s.label,
       measurements: s.measurements as Record<string, number>,

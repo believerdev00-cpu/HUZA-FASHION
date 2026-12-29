@@ -72,6 +72,11 @@ async function OutfitAdmin({
         ← Collection
       </Link>
       <OutfitSummary outfit={outfit} />
+      {(q.added === "live" || q.added === "home") && (
+        <p role="status" className="mt-3 rounded-md border border-green-300 bg-green-50 p-3 text-green-900">
+          ✓ Outfit added. Clients see it in the Collection{q.added === "home" ? " and on the home page" : ""} now.
+        </p>
+      )}
       {q.added === "1" && (
         <p
           role="status"

@@ -29,6 +29,8 @@ export function matchSets(
   sets: { label: string; measurements: Record<string, number> }[],
   marginCm: number,
 ): FitResult {
+  // Outfits sold by size name only (no measurements) can't be matched.
+  if (fields.length === 0) return { kind: "none" };
   const mine = profile[templateName] ?? {};
   const missing = fields.filter((f) => !isValidCm(mine[f.key]));
   if (missing.length > 0) return { kind: "incomplete", missing };

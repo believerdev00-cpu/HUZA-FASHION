@@ -186,6 +186,7 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
           </div>
           <h1 className="mt-2 font-semibold">
             {order.items[0]?.name}
+            {order.items.length > 1 && <span className="font-normal text-muted"> + {order.items.length - 1} more</span>}
             {order.items[0]?.size && (
               <span className="font-normal text-muted">
                 {" "}
@@ -193,6 +194,17 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
               </span>
             )}
           </h1>
+          {(order.items.length > 1 || order.items.some((i) => i.quantity > 1)) && (
+            <ul className="mt-2 grid gap-1" aria-label="Items to pack">
+              {order.items.map((i, n) => (
+                <li key={n} className="flex flex-wrap gap-x-2">
+                  <span className="font-medium">{i.name}</span>
+                  {i.size && <span className="text-muted">size {i.size}</span>}
+                  <span className="tabular-nums">× {i.quantity}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="mt-1 font-mono text-muted">{order.trackingCode}</p>
           {order.exchange && <ExchangeNotice exchange={order.exchange} />}
         </div>

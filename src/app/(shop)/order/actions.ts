@@ -67,6 +67,14 @@ export async function placeOrderAction(_prev: FormState, fd: FormData): Promise<
     const measurements: Record<string, string> = {};
     for (const [k, v] of fd.entries()) if (k.startsWith("m_") && typeof v === "string") measurements[k.slice(2)] = v;
     input = { ...contact, type, outfitSlug: str(fd, "outfitSlug"), measurements };
+  } else if (type === "CART") {
+    const method = str(fd, "paymentMethod");
+    input = {
+      ...contact,
+      type,
+      items: cartItems(str(fd, "cart")),
+      paymentMethod: (method === PaymentMethod.MTN_MOMO ? PaymentMethod.MTN_MOMO : method === PaymentMethod.CASH_ON_DELIVERY ? PaymentMethod.CASH_ON_DELIVERY : "") as PaymentMethod,
+    };
   } else if (type === "CUSTOM_DESIGN") {
     input = { ...contact, type, description: str(fd, "description"), photoPaths: fd.getAll("photoPath").map(String).slice(0, 10) };
   } else {
@@ -83,9 +91,25 @@ export async function placeOrderAction(_prev: FormState, fd: FormData): Promise<
   }
 
   // Stock changed (ready-made): Collection and outfit pages refresh at once.
-  if (type === "READY_MADE") updateTag(COLLECTION_TAG);
+  if (type === "READY_MADE" || type === "CART") updateTag(COLLECTION_TAG);
   await rememberOrder(placed.orderId);
-  redirect("/track?placed=1");
+  // ?cart=1 empties the cart in the browser once the order is safely placed.
+  redirect(type === "CART" ? "/track?placed=1&cart=1" : "/track?placed=1");
+}
+
+/** The cart as the browser sent it; anything malformed becomes an empty cart (placeOrder then says so). */
+function cartItems(json: string): { outfitSlug: string; setLabel: string; qty: number }[] {
+  if (!json || json.length > 4000) return [];
+  try {
+    const value: unknown = JSON.parse(json);
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, 20).map((v) => {
+      const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+      return { outfitSlug: String(o.slug ?? ""), setLabel: String(o.size ?? ""), qty: Number(o.qty) };
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function lookupAction(_prev: FormState, fd: FormData): Promise<FormState> {

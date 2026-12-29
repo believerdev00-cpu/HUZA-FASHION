@@ -64,7 +64,13 @@ export type PlaceOrderInput = ContactInput &
     | { type: "READY_MADE"; outfitSlug: string; setLabel: string; paymentMethod: PaymentMethod }
     | { type: "MADE_TO_MEASURE"; outfitSlug: string; measurements: Record<string, unknown> }
     | { type: "CUSTOM_DESIGN"; description: string; photoPaths: string[] }
+    | { type: "CART"; items: CartItemInput[]; paymentMethod: PaymentMethod }
   );
+
+/** One cart line as the browser sends it: which outfit, which size, how many. */
+export type CartItemInput = { outfitSlug: string; setLabel: string; qty: number };
+export const CART_MAX_ITEMS = 10;
+export const CART_MAX_QTY = 5;
 
 export type PlacedOrder = { orderId: string; trackingCode: string };
 
@@ -118,6 +124,12 @@ export async function placeOrder(input: PlaceOrderInput, deps: Deps = {}): Promi
   };
 
   if (input.type === "CUSTOM_DESIGN") return placeCustom(input, base, personal, c.notes, deps);
+  if (input.type === "CART") {
+    if (!readyMadeMethods(settings).includes(input.paymentMethod)) {
+      throw new OrderError("payment_method", "Choose an available payment method.", { paymentMethod: "Choose how you will pay" });
+    }
+    return placeCart(input.items, input.paymentMethod, base, { ...personal, notes: c.notes ?? null }, settings.stockHoldHours, now);
+  }
 
   const outfit = await db().outfit.findFirst({
     where: { slug: input.outfitSlug, status: "PUBLISHED" },
@@ -169,6 +181,7 @@ export async function placeOrder(input: PlaceOrderInput, deps: Deps = {}): Promi
 
   // MADE_TO_MEASURE
   const fields = parseTemplateFields(outfit.template.fields);
+  if (fields.length === 0) throw new OrderError("invalid", "This outfit is sold in ready sizes only. Choose a size and add it to your cart.");
   const parsed = measurementsSchema(fields).safeParse(
     Object.fromEntries(fields.map((f) => [f.key, toNumber(input.measurements?.[f.key])])),
   );
@@ -210,6 +223,102 @@ export async function placeOrder(input: PlaceOrderInput, deps: Deps = {}): Promi
       return { orderId: order.id, trackingCode: order.trackingCode };
     }),
   );
+}
+
+/**
+ * A cart: several ready-made outfits (each a size and a number of pieces) in
+ * ONE order, one delivery fee. Prices come from the database; every piece is
+ * held from stock in the same transaction, so the order is placed whole or
+ * not at all.
+ */
+async function placeCart(
+  raw: CartItemInput[],
+  paymentMethod: PaymentMethod,
+  base: { trackingCode: string; depositPercent: number; deliveryZoneId: string; deliveryZoneName: string; deliveryFeeRwf: number },
+  personal: { name: string; phone: string; email: string | null; address: string; notes: string | null },
+  holdHours: number,
+  now: Date,
+): Promise<PlacedOrder> {
+  if (!Array.isArray(raw) || raw.length === 0) throw new OrderError("invalid", "Your cart is empty.");
+  const lines: CartItemInput[] = [];
+  for (const r of raw) {
+    const qty = Number(r?.qty);
+    if (typeof r?.outfitSlug !== "string" || typeof r?.setLabel !== "string" || !Number.isInteger(qty) || qty < 1 || qty > CART_MAX_QTY) {
+      throw new OrderError("invalid", `Check your cart: 1 to ${CART_MAX_QTY} pieces of each item.`);
+    }
+    const same = lines.find((l) => l.outfitSlug === r.outfitSlug && l.setLabel === r.setLabel);
+    if (same) same.qty += qty;
+    else lines.push({ outfitSlug: r.outfitSlug, setLabel: r.setLabel, qty });
+  }
+  if (lines.length > CART_MAX_ITEMS) throw new OrderError("invalid", `At most ${CART_MAX_ITEMS} different items in one order.`);
+  if (lines.some((l) => l.qty > CART_MAX_QTY)) throw new OrderError("invalid", `At most ${CART_MAX_QTY} pieces of each item.`);
+
+  const outfits = await db().outfit.findMany({
+    where: { slug: { in: [...new Set(lines.map((l) => l.outfitSlug))] }, status: "PUBLISHED" },
+    select: { id: true, slug: true, name: true, fabric: true, priceRwf: true, sets: { where: { active: true }, select: { id: true, label: true } } },
+  });
+  const items = lines.map((l) => {
+    const outfit = outfits.find((o) => o.slug === l.outfitSlug);
+    if (!outfit) throw new OrderError("not_found", "An outfit in your cart is no longer available. Remove it and try again.");
+    const set = outfit.sets.find((s) => s.label === l.setLabel);
+    if (!set) throw new OrderError("not_found", `${outfit.name} in size ${l.setLabel} is no longer available. Remove it and try again.`);
+    return { outfit, set, qty: l.qty };
+  });
+  for (const i of items) await releaseExpiredHolds({ measurementSetId: i.set.id, now });
+
+  const subtotalRwf = items.reduce((n, i) => n + i.outfit.priceRwf * i.qty, 0);
+  let failed: (typeof items)[number] | null = null;
+  try {
+    return await withUniqueCode(base, (code) =>
+      db().$transaction(async (tx) => {
+        const order = await tx.order.create({
+          data: {
+            ...base,
+            trackingCode: code,
+            type: OrderType.READY_MADE,
+            paymentMethod,
+            subtotalRwf,
+            totalRwf: subtotalRwf + base.deliveryFeeRwf,
+            items: {
+              create: items.map((i) => ({
+                outfitId: i.outfit.id,
+                outfitName: i.outfit.name,
+                fabric: i.outfit.fabric || null,
+                quantity: i.qty,
+                unitPriceRwf: i.outfit.priceRwf,
+                measurementSetId: i.set.id,
+                setLabel: i.set.label,
+              })),
+            },
+            personal: { create: personal },
+          },
+          select: { id: true, trackingCode: true },
+        });
+        for (const i of items) {
+          failed = i;
+          await reserveStock(tx, { orderId: order.id, measurementSetId: i.set.id, quantity: i.qty, holdHours, now });
+        }
+        failed = null;
+        const pieces = items.reduce((n, i) => n + i.qty, 0);
+        await audit(tx, {
+          action: AuditAction.ORDER_PLACED,
+          staffId: null,
+          orderId: order.id,
+          detail: `READY_MADE cart: ${pieces} piece(s), ${items.map((i) => `${i.outfit.name} ${i.set.label}${i.qty > 1 ? ` x${i.qty}` : ""}`).join("; ")}`,
+        });
+        return { orderId: order.id, trackingCode: order.trackingCode };
+      }),
+    );
+  } catch (error) {
+    if (error instanceof OutOfStockError) {
+      const f = failed as (typeof items)[number] | null;
+      throw new OrderError(
+        "out_of_stock",
+        f ? `Not enough pieces left of ${f.outfit.name} in size ${f.set.label}. Lower the number or remove it, then try again.` : "An item in your cart has just sold out.",
+      );
+    }
+    throw error;
+  }
 }
 
 async function placeCustom(

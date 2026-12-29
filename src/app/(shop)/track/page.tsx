@@ -15,6 +15,7 @@ import {
   LookupForm,
   MomoForm,
 } from "./track-forms";
+import { ClearCart } from "./clear-cart";
 
 export const metadata: Metadata = {
   title: "Track my order",
@@ -64,6 +65,7 @@ async function TrackContent({ searchParams }: PageProps<"/track">) {
     <OrderView
       view={view}
       placed={query.placed === "1"}
+      fromCart={query.cart === "1"}
       paid={query.paid === "1"}
     />
   );
@@ -103,10 +105,12 @@ const dateFmt = new Intl.DateTimeFormat("en-GB", {
 function OrderView({
   view,
   placed,
+  fromCart,
   paid,
 }: {
   view: TrackingView;
   placed: boolean;
+  fromCart: boolean;
   paid: boolean;
 }) {
   const m = view.money;
@@ -117,6 +121,7 @@ function OrderView({
           role="status"
           className="mb-6 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-900"
         >
+          {fromCart && <ClearCart />}
           <p className="font-semibold">Thank you, your order is placed.</p>
           <p className="mt-1">
             Write down your tracking code. With it and your phone number you can
@@ -176,14 +181,14 @@ function OrderView({
         <h2 id="summary" className="mb-1 font-semibold">
           Summary
         </h2>
-        {view.items.map((i) => (
+        {view.items.map((i, n) => (
           <Row
-            key={i.name}
-            label={i.size ? `${i.name} · size ${i.size}` : i.name}
+            key={n}
+            label={`${i.name}${i.size ? ` · size ${i.size}` : ""}${i.quantity > 1 ? ` × ${i.quantity}` : ""}`}
             value={
               m.subtotalRwf === null
                 ? "Price to come"
-                : formatRwf(m.subtotalRwf)
+                : formatRwf(view.items.length === 1 ? m.subtotalRwf : (i.lineRwf ?? 0))
             }
           />
         ))}

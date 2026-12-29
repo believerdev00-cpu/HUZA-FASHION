@@ -14,11 +14,21 @@ export const templateFieldsSchema = z
       label: z.string().trim().min(1).max(40),
     }),
   )
-  .min(1)
+  // Empty only for the built-in "Sizes only" template (outfits sold by size
+  // name, no measurements). Admin-made templates need at least one field
+  // (fieldsFromRows).
   .max(20)
   .refine((fields) => new Set(fields.map((f) => f.key)).size === fields.length, "Keys must be unique");
 
 export type TemplateFields = z.infer<typeof templateFieldsSchema>;
+
+/**
+ * Built-in template of outfits added with the simple form: sizes are only
+ * names (S, M, L…) with pieces ready, so they have no measurements, no
+ * Find-my-fit and no sewing in the client's measurements. Kept retired and
+ * out of the Templates page, so it is never chosen or edited by hand.
+ */
+export const SIZES_ONLY_TEMPLATE = "Sizes only";
 
 /** Measurements in cm for every field of the template, and nothing else. */
 export function measurementsSchema(fields: TemplateFields) {
@@ -114,6 +124,7 @@ export function fieldsFromRows(rows: { key?: string; label: string }[]): Templat
     used.add(key);
     fields.push({ key, label });
   }
+  if (fields.length === 0) throw new CollectionError("Add at least one measurement.");
   const parsed = templateFieldsSchema.safeParse(fields);
   if (!parsed.success) {
     if (fields.length === 0) throw new CollectionError("Add at least one measurement.");
@@ -128,7 +139,9 @@ const templateNameSchema = z.string().trim().min(1, "Enter a name, e.g. Dress").
 export async function createTemplate(name: string, fields: TemplateFields, admin: { id: string }) {
   const parsedName = templateNameSchema.safeParse(name);
   if (!parsedName.success) throw new CollectionError(parsedName.error.issues[0]!.message);
+  if (parsedName.data.toLowerCase() === SIZES_ONLY_TEMPLATE.toLowerCase()) throw new CollectionError("This name is used by the shop itself. Choose another name.");
   const parsed = templateFieldsSchema.parse(fields);
+  if (parsed.length === 0) throw new CollectionError("Add at least one measurement.");
   return db().$transaction(async (tx) => {
     const exists = await tx.measurementTemplate.findFirst({
       where: { name: { equals: parsedName.data, mode: "insensitive" } },
@@ -185,6 +198,7 @@ export async function deleteTemplate(templateId: string, admin: { id: string }) 
 
 export async function listTemplates() {
   const rows = await db().measurementTemplate.findMany({
+    where: { name: { not: SIZES_ONLY_TEMPLATE } },
     orderBy: [{ name: "asc" }, { version: "desc" }],
     include: { _count: { select: { outfits: true } } },
   });
