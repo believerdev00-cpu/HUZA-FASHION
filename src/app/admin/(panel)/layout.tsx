@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { signOut } from "@/lib/auth";
-import { requireAdmin } from "@/lib/auth/admin";
+import { logOutEverywhere, requireAdmin } from "@/lib/auth/admin";
 import { listOrders, needsWork } from "@/lib/orders/admin-queries";
 import { countNewContactMessages } from "@/lib/contact/messages";
 import { HuzaMonogram, HuzaWordmark } from "@/components/huza-logo";
@@ -123,6 +123,8 @@ async function Who({ dark = false }: { dark?: boolean }) {
   const admin = await requireAdmin();
   async function logout() {
     "use server";
+    // Ends the session on every device (a copied cookie stops working too).
+    await logOutEverywhere();
     await signOut({ redirectTo: "/admin/login" });
   }
   if (dark) {

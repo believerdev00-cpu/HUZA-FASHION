@@ -42,6 +42,11 @@ model AdminUser {
   totpLastStep       Int      @default(0)
   /// HMAC hashes; each code is removed when used.
   recoveryCodeHashes String[] @default([])
+  /// One-time setup code (SHA-256 hash) needed before two-step login can be
+  /// set up, so a password alone is never enough to link a phone. Issued by
+  /// the seed, npm run admin:setup-code or npm run admin:reset-2fa.
+  totpSetupCodeHash      String?
+  totpSetupCodeExpiresAt DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

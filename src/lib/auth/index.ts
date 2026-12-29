@@ -33,13 +33,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!parsed.success) return null;
         const { email, password } = parsed.data;
 
-        // Rate limit per IP and per email (same RateLimitBucket table as the
-        // tracking lookup). Checked BEFORE the password, so guessing is slow.
-        const [byIp, byEmail] = await Promise.all([
-          consumeRateLimit("loginIp", clientIp(request.headers)),
-          consumeRateLimit("loginEmail", email),
+        // Rate limits (same RateLimitBucket table as the tracking lookup),
+        // checked BEFORE the password, so guessing is slow. The email limit
+        // counts per IP: someone elsewhere who knows the admin email can't
+        // lock the owner out. The wide cap slows guessing from many IPs; the
+        // password (12+ characters) and the second step do the rest.
+        const ip = clientIp(request.headers);
+        const [byIp, byEmailHere, byEmailAll] = await Promise.all([
+          consumeRateLimit("loginIp", ip),
+          consumeRateLimit("loginEmailIp", `${email}|${ip}`),
+          consumeRateLimit("loginEmailWide", email),
         ]);
-        if (!byIp.allowed || !byEmail.allowed) throw new TooManyAttempts();
+        if (!byIp.allowed || !byEmailHere.allowed || !byEmailAll.allowed) throw new TooManyAttempts();
 
         const admin = await db().adminUser.findUnique({ where: { email } });
         const passwordOk = await bcrypt.compare(password, admin?.passwordHash ?? getDummyHash());

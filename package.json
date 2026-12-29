@@ -16,6 +16,7 @@
     "db:seed:sample": "prisma db seed -- --sample",
     "setup:storage": "tsx scripts/setup-storage.ts",
     "admin:reset-2fa": "tsx scripts/reset-two-factor.ts",
+    "admin:setup-code": "tsx scripts/issue-setup-code.ts",
     "check:env": "tsx scripts/check-env.ts",
     "backup": "tsx scripts/backup.ts"
   },

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, type ReactNode } from "react";
-import { verifyCode, type TwoFactorState } from "./actions";
+import { enterSetupCode, verifyCode, type SetupCodeState, type TwoFactorState } from "./actions";
 
 /** `children` = the QR code while setting up. After setup the recovery codes replace it, once. */
 export function CodeForm({ children }: { children?: ReactNode }) {
@@ -71,5 +71,42 @@ export function CodeForm({ children }: { children?: ReactNode }) {
         </button>
       </form>
     </div>
+  );
+}
+
+/** First step of setting up two-step login: the one-time setup code. */
+export function SetupCodeForm() {
+  const [state, action, pending] = useActionState<SetupCodeState, FormData>(enterSetupCode, {});
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <p>
+        To link your phone, first enter your <strong>setup code</strong> (it looks like <code>ABCD-EFGH-JKMN</code>). Whoever set up the site
+        gives it to you; it works once and lasts 24 hours.
+      </p>
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Setup code
+        <input
+          name="setupCode"
+          required
+          autoFocus
+          maxLength={40}
+          autoComplete="off"
+          autoCapitalize="characters"
+          className="rounded-md border border-border bg-surface px-3 py-2 text-base"
+        />
+      </label>
+      {state.error && (
+        <p role="alert" className="text-sm text-red-700">
+          {state.error}
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={pending}
+        className="rounded-md bg-brand px-4 py-2.5 font-medium text-brand-foreground disabled:opacity-60"
+      >
+        {pending ? "Checking…" : "Continue"}
+      </button>
+    </form>
   );
 }

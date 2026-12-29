@@ -18,9 +18,14 @@ export type RateLimitResult = {
 export const RATE_LIMITS = {
   /** Order tracking lookup: per IP. */
   trackingLookup: { limit: 10, windowSeconds: 15 * 60 },
-  /** Staff login: per IP and per email address. */
+  /**
+   * Admin login. Per IP; per email FROM ONE IP (so a stranger who knows the
+   * email can't lock the owner out from elsewhere); and a wide per-email cap
+   * as a brake on guessing from many IPs.
+   */
   loginIp: { limit: 30, windowSeconds: 15 * 60 },
-  loginEmail: { limit: 10, windowSeconds: 15 * 60 },
+  loginEmailIp: { limit: 10, windowSeconds: 15 * 60 },
+  loginEmailWide: { limit: 100, windowSeconds: 60 * 60 },
   /** Two-step login codes: per admin account. */
   twoFactor: { limit: 10, windowSeconds: 15 * 60 },
   /** Custom-design photo upload slots: per IP. */

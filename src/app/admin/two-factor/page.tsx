@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import QRCode from "qrcode";
 import { Suspense } from "react";
 import { requirePasswordLogin } from "@/lib/auth/admin";
-import { pendingSetup } from "@/lib/auth/two-factor";
+import { isSetupPass, SETUP_COOKIE, setupState } from "@/lib/auth/two-factor";
 import { cancelLogin } from "./actions";
-import { CodeForm } from "./code-form";
+import { CodeForm, SetupCodeForm } from "./code-form";
 
 export const metadata: Metadata = {
   title: "Two-step login",
@@ -29,10 +30,13 @@ export default function TwoFactorPage() {
 async function SecondStep() {
   await connection();
   const admin = await requirePasswordLogin();
-  const setup = await pendingSetup(admin);
+  const pass = (await cookies()).get(SETUP_COOKIE)?.value;
+  const setup = await setupState(admin, isSetupPass(pass, admin.id, admin.sid));
+  // Not set up yet and no setup pass: the one-time setup code comes first.
+  if (setup.state === "needs_code") return <SetupCodeForm />;
   // CodeForm stays in the same place in both cases: it holds the recovery
   // codes on screen when this page re-renders right after setup.
-  return <CodeForm>{setup && <Setup {...setup} />}</CodeForm>;
+  return <CodeForm>{setup.state === "scan" && <Setup uri={setup.uri} keyText={setup.keyText} />}</CodeForm>;
 }
 
 async function Setup({ uri, keyText }: { uri: string; keyText: string }) {

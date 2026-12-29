@@ -328,9 +328,14 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
   describe("rate limiting", () => {
     it("blocks after the limit and stores only hashes", async () => {
       const email = "director@example.com";
-      for (let i = 0; i < 10; i++) assert.ok((await m.consumeRateLimit("loginEmail", email)).allowed);
-      assert.equal((await m.consumeRateLimit("loginEmail", email)).allowed, false);
-      assert.ok((await m.consumeRateLimit("loginEmail", "other@example.com")).allowed);
+      for (let i = 0; i < 10; i++) assert.ok((await m.consumeRateLimit("loginEmailIp", `${email}|1.1.1.1`)).allowed);
+      assert.equal((await m.consumeRateLimit("loginEmailIp", `${email}|1.1.1.1`)).allowed, false);
+      // The owner on another network is not locked out by attempts from 1.1.1.1.
+      assert.ok((await m.consumeRateLimit("loginEmailIp", `${email}|2.2.2.2`)).allowed);
+      assert.ok((await m.consumeRateLimit("loginEmailIp", "other@example.com|1.1.1.1")).allowed);
+      // The wide per-email cap still stops guessing from many places.
+      for (let i = 0; i < 100; i++) await m.consumeRateLimit("loginEmailWide", email);
+      assert.equal((await m.consumeRateLimit("loginEmailWide", email)).allowed, false);
       const rows = await m.db().rateLimitBucket.findMany();
       assert.ok(rows.every((r) => !r.key.includes("example.com")));
     });
@@ -1074,24 +1079,41 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       const tf = await import("@/lib/auth/two-factor");
       const admin = await m.db().adminUser.create({ data: { name: "A", email: "2fa@example.com", passwordHash: "x" } });
       const row = () => m.db().adminUser.findUniqueOrThrow({ where: { id: admin.id } });
-      const setup = await tf.pendingSetup(admin);
-      assert.ok(setup);
-      assert.equal((await tf.pendingSetup(admin))?.keyText, setup.keyText); // reloading keeps the same key
+      // A password alone shows no QR code: the setup code comes first.
+      assert.deepEqual(await tf.setupState(admin, false), { state: "needs_code" });
+      const setupCode = await tf.issueSetupCode(admin.id);
+      assert.ok(!(await row()).totpSetupCodeHash?.includes(setupCode.replace(/-/g, "")));
+      assert.deepEqual(await tf.unlockSetup(admin.id, "WRNG-CODE-XXXX"), { ok: false, reason: "wrong" });
+      assert.deepEqual(await tf.unlockSetup(admin.id, setupCode.toLowerCase()), { ok: true });
+      const first = await tf.setupState(admin, true);
+      assert.equal(first.state, "scan");
+      assert.equal((await tf.setupState(admin, false)).state, "needs_code", "another login without the setup pass sees no QR code");
+      // Typing the setup code again makes a NEW key: a key seen earlier is useless.
+      assert.deepEqual(await tf.unlockSetup(admin.id, setupCode), { ok: true });
+      const setup = await tf.setupState(admin, true);
+      assert.ok(setup.state === "scan" && first.state === "scan" && setup.keyText !== first.keyText);
+      const again = await tf.setupState(admin, true);
+      assert.ok(again.state === "scan" && setup.state === "scan" && again.keyText === setup.keyText); // reloading keeps the key
       const stored = (await row()).totpSecret!;
       assert.ok(!stored.includes(setup.keyText));
       const secret = tf.decryptSecret(stored, admin.id);
       const now = Date.now();
       const code = tf.totpAt(secret, Math.floor(now / 30000));
 
+      // Without the setup pass, a right code does not switch it on.
+      assert.deepEqual(await tf.checkSecondStep(admin.id, code, now), { ok: false, reason: "wrong" });
       // Two phones at the same moment: one wins.
-      const both = await Promise.all([tf.checkSecondStep(admin.id, code, now), tf.checkSecondStep(admin.id, code, now)]);
+      const both = await Promise.all([tf.checkSecondStep(admin.id, code, now, { mayEnrol: true }), tf.checkSecondStep(admin.id, code, now, { mayEnrol: true })]);
       assert.equal(both.filter((r) => r.ok).length, 1);
       const won = both.find((r) => r.ok);
       const codes = won?.ok ? won.recoveryCodes! : [];
       assert.equal(codes.length, 8);
       assert.equal((await row()).recoveryCodeHashes.length, 8);
       assert.ok(!(await row()).recoveryCodeHashes.includes(codes[0]!));
-      assert.equal(await tf.pendingSetup(admin), null); // the key is never shown again
+      assert.deepEqual(await tf.setupState(admin, true), { state: "on" }); // the key is never shown again
+      assert.equal((await row()).totpSetupCodeHash, null, "the setup code is used up");
+      assert.deepEqual(await tf.unlockSetup(admin.id, setupCode), { ok: false, reason: "wrong" });
+      await assert.rejects(tf.issueSetupCode(admin.id), tf.TwoFactorSetupError);
 
       assert.equal((await tf.checkSecondStep(admin.id, code, now)).ok, false); // same code again
       const next = await tf.checkSecondStep(admin.id, tf.totpAt(secret, Math.floor(now / 30000) + 1), now);
@@ -1106,7 +1128,25 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
 
       await tf.resetTwoFactor(admin.id);
       const after = await row();
-      assert.deepEqual([after.totpSecret, after.totpEnabledAt, after.recoveryCodeHashes.length, after.sessionVersion], [null, null, 0, 1]);
+      assert.deepEqual([after.totpSecret, after.totpEnabledAt, after.recoveryCodeHashes.length, after.sessionVersion, after.totpSetupCodeHash], [null, null, 0, 1, null]);
+    });
+
+    it("an expired setup code is refused", async () => {
+      const tf = await import("@/lib/auth/two-factor");
+      const admin = await m.db().adminUser.create({ data: { name: "B", email: "setup@example.com", passwordHash: "x" } });
+      const code = await tf.issueSetupCode(admin.id, Date.now() - 25 * 60 * 60 * 1000);
+      assert.deepEqual(await tf.unlockSetup(admin.id, code), { ok: false, reason: "expired" });
+      assert.equal((await m.db().adminUser.findUniqueOrThrow({ where: { id: admin.id } })).totpSecret, null);
+    });
+
+    it("log out ends every session of the account, once, and is recorded", async () => {
+      const { endAllSessions } = await import("@/lib/auth/admin");
+      const admin = await m.db().adminUser.create({ data: { name: "C", email: "logout@example.com", passwordHash: "x" } });
+      assert.equal(await endAllSessions(admin.id, 0), true);
+      assert.equal((await m.db().adminUser.findUniqueOrThrow({ where: { id: admin.id } })).sessionVersion, 1);
+      // An old (copied) session can't do it again: it is already refused.
+      assert.equal(await endAllSessions(admin.id, 0), false);
+      assert.equal(await m.db().auditEvent.count({ where: { staffId: admin.id, detail: "Logged out (every device)" } }), 1);
     });
   });
 

@@ -215,10 +215,13 @@ async function main() {
     console.log(`Admin account already exists (${existing.email}): not changed.`);
   } else if (email && password) {
     if (password.length < 12) throw new Error("SEED_ADMIN_PASSWORD must be at least 12 characters.");
-    await prisma.adminUser.create({
+    const admin = await prisma.adminUser.create({
       data: { email, name: process.env.SEED_ADMIN_NAME?.trim() || "Admin", passwordHash: await bcrypt.hash(password, 12) },
     });
+    // Linking the authenticator app needs this one-time code (shown once).
+    const { issueSetupCode } = await import("@/lib/auth/two-factor");
     console.log(`Admin account ready: ${email}`);
+    console.log(`Two-step login setup code: ${await issueSetupCode(admin.id)}   (works for 24 hours)`);
   } else {
     console.log("SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set: no admin account created.");
   }
