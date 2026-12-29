@@ -213,6 +213,9 @@ async function OutfitAdmin({
                         )
                         .join(" · ")}
                     </p>
+                    {outfit.fields.length === 0 ? (
+                      <p className="mt-1 text-sm text-muted">Always available (stock not counted)</p>
+                    ) : (
                     <p className="mt-1">
                       <strong>{s.stockAvailable}</strong> on sale
                       {s.held > 0 && (
@@ -222,6 +225,7 @@ async function OutfitAdmin({
                         </span>
                       )}
                     </p>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <ButtonForm
@@ -241,7 +245,7 @@ async function OutfitAdmin({
                     )}
                   </div>
                 </div>
-                <StockForm setId={s.id} label={s.label} />
+                {outfit.fields.length > 0 && <StockForm setId={s.id} label={s.label} />}
                 {!s.ordered && (
                   <EditSet
                     set={{
@@ -391,12 +395,16 @@ function OutfitSummary({ outfit }: { outfit: Outfit }) {
       value:
         active.length === 0 ? "Made to measure" : `${active.length} active`,
     },
-    {
-      label: "On sale",
-      value:
-        active.length === 0 ? "–" : `${onSale} piece${onSale === 1 ? "" : "s"}`,
-    },
-    { label: "Held", value: held > 0 ? `${held} for unpaid orders` : "None" },
+    ...(outfit.fields.length === 0
+      ? [{ label: "Stock", value: "Always available" }]
+      : [
+          {
+            label: "On sale",
+            value:
+              active.length === 0 ? "–" : `${onSale} piece${onSale === 1 ? "" : "s"}`,
+          },
+          { label: "Held", value: held > 0 ? `${held} for unpaid orders` : "None" },
+        ]),
   ];
   return (
     <div className="mt-3 overflow-hidden rounded-3xl bg-ink text-sand shadow-card">

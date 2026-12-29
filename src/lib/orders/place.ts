@@ -255,16 +255,22 @@ async function placeCart(
 
   const outfits = await db().outfit.findMany({
     where: { slug: { in: [...new Set(lines.map((l) => l.outfitSlug))] }, status: "PUBLISHED" },
-    select: { id: true, slug: true, name: true, fabric: true, priceRwf: true, sets: { where: { active: true }, select: { id: true, label: true } } },
+    select: {
+      id: true, slug: true, name: true, fabric: true, priceRwf: true,
+      template: { select: { fields: true } },
+      sets: { where: { active: true }, select: { id: true, label: true } },
+    },
   });
   const items = lines.map((l) => {
     const outfit = outfits.find((o) => o.slug === l.outfitSlug);
     if (!outfit) throw new OrderError("not_found", "An outfit in your cart is no longer available. Remove it and try again.");
     const set = outfit.sets.find((s) => s.label === l.setLabel);
     if (!set) throw new OrderError("not_found", `${outfit.name} in size ${l.setLabel} is no longer available. Remove it and try again.`);
-    return { outfit, set, qty: l.qty };
+    // Outfits added with the simple form don't count stock (always available).
+    const counted = Array.isArray(outfit.template.fields) && outfit.template.fields.length > 0;
+    return { outfit, set, qty: l.qty, counted };
   });
-  for (const i of items) await releaseExpiredHolds({ measurementSetId: i.set.id, now });
+  for (const i of items) if (i.counted) await releaseExpiredHolds({ measurementSetId: i.set.id, now });
 
   const subtotalRwf = items.reduce((n, i) => n + i.outfit.priceRwf * i.qty, 0);
   let failed: (typeof items)[number] | null = null;
@@ -295,6 +301,7 @@ async function placeCart(
           select: { id: true, trackingCode: true },
         });
         for (const i of items) {
+          if (!i.counted) continue;
           failed = i;
           await reserveStock(tx, { orderId: order.id, measurementSetId: i.set.id, quantity: i.qty, holdHours, now });
         }

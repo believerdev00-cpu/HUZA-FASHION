@@ -7,6 +7,7 @@ import { matchSets, type FitField } from "@/lib/collection/fit";
 import { stockLabel } from "@/lib/format";
 import { useFitProfile } from "@/components/use-fit-profile";
 import { useCart } from "@/components/use-cart";
+import { ONE_SIZE, sizeText } from "@/lib/collection/one-size";
 
 /**
  * The ready sizes of one outfit and the Add to cart button. Sizes with
@@ -44,13 +45,22 @@ export function SizePicker({
   const [added, setAdded] = useState<"added" | "full" | "failed" | null>(null);
 
   if (sizesOnly) {
+    // Always available (stock not counted). One size: nothing to choose.
+    const oneSize = sets.length === 1 && sets[0]!.label === ONE_SIZE;
+    const pick = oneSize || sets.length === 1 ? sets[0]!.label : selected;
     return (
       <section aria-labelledby="sizes" className="mt-8">
-        <h2 id="sizes" className="font-semibold">
-          Size
-        </h2>
+        {!oneSize && (
+          <h2 id="sizes" className="font-semibold">
+            Size
+          </h2>
+        )}
         {sets.length === 0 ? (
           <p className="mt-3 text-sm text-muted">No sizes available right now.</p>
+        ) : oneSize ? (
+          <p id="sizes" className="text-sm text-muted">
+            One size
+          </p>
         ) : (
           <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Size">
             {sets.map((s) => {
@@ -68,7 +78,7 @@ export function SizePicker({
                     name="size"
                     value={s.label}
                     disabled={!available}
-                    checked={selected === s.label}
+                    checked={pick === s.label}
                     onChange={() => {
                       setChosen(s.label);
                       setAdded(null);
@@ -76,7 +86,6 @@ export function SizePicker({
                     className="size-4"
                   />
                   <span className="font-medium">{s.label}</span>
-                  <span className="text-xs text-muted">{stockLabel(s.stockAvailable)}</span>
                 </label>
               );
             })}
@@ -85,8 +94,8 @@ export function SizePicker({
         <AddToCart
           slug={slug}
           name={name}
-          size={selected}
-          canBuy={inStock.length > 0}
+          size={pick}
+          canBuy={sets.length > 0}
           added={added}
           onAdd={(size) => setAdded(cart.add(slug, size))}
         />
@@ -205,12 +214,12 @@ function AddToCart({
   return (
     <div className="mt-6 grid gap-2">
       <button type="button" disabled={!size} onClick={() => size && onAdd(size)} className={"btn-primary " + (size ? "" : "opacity-50")}>
-        {size ? `Add to cart · size ${size}` : "Choose a size"}
+        {size ? (size === ONE_SIZE ? "Add to cart" : `Add to cart · ${sizeText(size)}`) : "Choose a size"}
       </button>
       <p aria-live="polite" className="min-h-6 text-sm">
         {added === "added" && (
           <>
-            <span className="text-green-800">✓ {name}, size {size}, is in your cart.</span>{" "}
+            <span className="text-green-800">✓ {name}{size && size !== ONE_SIZE ? `, ${sizeText(size)},` : ""} is in your cart.</span>{" "}
             <Link href="/cart" className="font-medium text-brand underline underline-offset-4">
               View cart
             </Link>

@@ -1,3 +1,4 @@
+import { sizeText } from "@/lib/collection/one-size";
 import type { Metadata } from "next";
 import { displayPhone } from "@/lib/phone";
 import Link from "next/link";
@@ -190,7 +191,7 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
             {order.items[0]?.size && (
               <span className="font-normal text-muted">
                 {" "}
-                · size {order.items[0].size}
+                · {sizeText(order.items[0].size)}
               </span>
             )}
           </h1>
@@ -199,7 +200,7 @@ async function Order({ params }: PageProps<"/admin/orders/[id]">) {
               {order.items.map((i, n) => (
                 <li key={n} className="flex flex-wrap gap-x-2">
                   <span className="font-medium">{i.name}</span>
-                  {i.size && <span className="text-muted">size {i.size}</span>}
+                  {i.size && <span className="text-muted">{sizeText(i.size)}</span>}
                   <span className="tabular-nums">× {i.quantity}</span>
                 </li>
               ))}

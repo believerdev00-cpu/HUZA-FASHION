@@ -79,8 +79,8 @@ export async function saveOutfitAction(_prev: ActionResult, fd: FormData): Promi
 
 /** The simple Add outfit form: photos, name, short description, price, sizes, Home page. Goes live at once. */
 export async function addSimpleOutfitAction(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
-  const labels = fd.getAll("sizeLabel").map(String);
-  const stocks = fd.getAll("sizeStock").map(String);
+  // "S, M, L" (commas or spaces); empty = one size.
+  const sizes = str(fd, "sizes").split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
   const created = { id: "" };
   const result = await run(async (admin) => {
     const outfit = await createSimpleOutfit(
@@ -88,9 +88,7 @@ export async function addSimpleOutfitAction(_prev: ActionResult, fd: FormData): 
         description: str(fd, "description"),
         priceRwf: str(fd, "priceRwf").replace(/[\s,]/g, ""),
         featured: fd.get("featured") === "on",
-        sizes: labels
-          .map((label, i) => ({ label: label.trim(), stock: (stocks[i] ?? "").trim() }))
-          .filter((sz) => sz.label !== "" || sz.stock !== ""),
+        sizes,
         photoPaths: fd.getAll("photoPath").map(String).slice(0, 10),
       },
       admin,

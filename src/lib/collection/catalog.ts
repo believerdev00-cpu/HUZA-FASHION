@@ -5,6 +5,7 @@ import { getSettings } from "@/lib/settings";
 import { parseTemplateFields, type TemplateFields } from "@/lib/collection/templates";
 import type { AudienceKey } from "@/lib/format";
 import { outfitPhotoUrl } from "@/lib/collection/photo-url";
+import { ALWAYS_AVAILABLE } from "@/lib/collection/one-size";
 
 // Read-only Collection data for the client pages. Results are cached for a
 // few minutes and tagged, so admin edits and orders (which change stock) can
@@ -110,7 +111,9 @@ async function loadCollection(): Promise<CatalogOutfit[]> {
     },
   });
 
-  return outfits.map((o) => ({
+  return outfits.map((o) => {
+    const sizesOnly = parseTemplateFields(o.template.fields).length === 0;
+    return {
     slug: o.slug,
     name: o.name,
     description: o.description,
@@ -125,13 +128,15 @@ async function loadCollection(): Promise<CatalogOutfit[]> {
     }),
     templateName: o.template.name,
     fields: parseTemplateFields(o.template.fields),
-    sizesOnly: parseTemplateFields(o.template.fields).length === 0,
+    sizesOnly,
     sets: o.sets.map((s) => ({
       label: s.label,
       measurements: s.measurements as Record<string, number>,
-      stockAvailable: s.stockAvailable,
+      // Simple-form outfits don't count stock: always available.
+      stockAvailable: sizesOnly ? ALWAYS_AVAILABLE : s.stockAvailable,
     })),
-  }));
+    };
+  });
 }
 
 async function loadShopInfo(): Promise<ShopInfo> {

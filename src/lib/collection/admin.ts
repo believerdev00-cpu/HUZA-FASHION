@@ -6,6 +6,7 @@ import { CollectionError, measurementsSchema, parseTemplateFields, SIZES_ONLY_TE
 import { outfitPhotoUrl } from "@/lib/collection/photo-url";
 import { SLUG_PATTERN, slugify } from "@/lib/collection/slug";
 import { OUTFIT_BUCKET, removeFiles } from "@/lib/storage";
+import { ONE_SIZE } from "@/lib/collection/one-size";
 import { createUploadSlot, InvalidPhotoError, isStagingPath, moveCleanCopy } from "@/lib/storage/custom-design-photos";
 
 // COLLECTION MANAGEMENT (admin only; callers check the login with
@@ -127,10 +128,8 @@ const simpleSchema = z.object({
     .min(1, "Enter the price in RWF")
     .max(10_000_000, "Check the price"),
   featured: z.boolean(),
-  sizes: z
-    .array(z.object({ label: labelSchemaFor(), stock: z.union([z.string(), z.number()]) }))
-    .min(1, "Add at least one size, e.g. M")
-    .max(MAX_SIZES_PER_OUTFIT, `At most ${MAX_SIZES_PER_OUTFIT} sizes`),
+  /** Optional size names (S, M, L…); none = one size. Stock is not counted. */
+  sizes: z.array(labelSchemaFor()).max(MAX_SIZES_PER_OUTFIT, `At most ${MAX_SIZES_PER_OUTFIT} sizes`),
   photoPaths: z
     .array(z.string())
     .min(1, "Add at least one photo")
@@ -176,12 +175,7 @@ export async function createSimpleOutfit(
   if (!parsed.success) fail(parsed);
   const d = { ...parsed.data, name: nameFromDescription(parsed.data.description) };
 
-  const sizes = d.sizes.map((sz) => {
-    const stock = stockSchema.safeParse(sz.stock === "" ? 0 : sz.stock);
-    if (!stock.success) fail(stock);
-    return { label: sz.label, stock: stock.data };
-  });
-  const labels = sizes.map((sz) => sz.label);
+  const labels = d.sizes.length > 0 ? d.sizes : [ONE_SIZE];
   const repeated = labels.find((l, i) => labels.indexOf(l) !== i);
   if (repeated) throw new CollectionError(`Size ${repeated} is listed twice.`);
   const paths = [...new Set(d.photoPaths)];
@@ -227,7 +221,7 @@ export async function createSimpleOutfit(
             photos: {
               create: photos.map((p, i) => ({ storagePath: p.path, alt: d.description.slice(0, 200), width: p.width, height: p.height, sortOrder: i })),
             },
-            sets: { create: sizes.map((sz) => ({ label: sz.label, measurements: {}, stockAvailable: sz.stock })) },
+            sets: { create: labels.map((label) => ({ label, measurements: {}, stockAvailable: 0 })) },
           },
           select: { id: true, slug: true },
         });
@@ -236,7 +230,7 @@ export async function createSimpleOutfit(
           tx,
           admin,
           outfit.id,
-          `Outfit "${d.name}" added to the ${where}: ${photos.length} photo(s), sizes ${sizes.map((sz) => `${sz.label} (${sz.stock})`).join(", ")}`,
+          `Outfit "${d.name}" added to the ${where}: ${photos.length} photo(s), ${labels[0] === ONE_SIZE ? "one size" : `sizes ${labels.join(", ")}`}`,
         );
         return outfit;
       }),

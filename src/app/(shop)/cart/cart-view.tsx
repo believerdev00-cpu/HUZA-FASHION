@@ -6,6 +6,7 @@ import type { CatalogPhoto } from "@/lib/collection/catalog";
 import { formatRwf } from "@/lib/format";
 import { OutfitPhoto } from "@/components/outfit-photo";
 import { CART_MAX_QTY, useCart, type CartLine } from "@/components/use-cart";
+import { ONE_SIZE, sizeText } from "@/lib/collection/one-size";
 import { placeOrderAction, type FormState } from "../order/actions";
 import { ContactFields, FormError, SubmitButton, type Zone } from "../order/form-parts";
 
@@ -47,7 +48,7 @@ export function CartView({
     const problem = !outfit
       ? "No longer available"
       : !outfit.sets.some((s) => s.label === l.size)
-        ? `Size ${l.size} is no longer available`
+        ? `This ${l.size === ONE_SIZE ? "item" : sizeText(l.size)} is no longer available`
         : stock <= 0
           ? "Sold out"
           : stock < l.qty
@@ -88,7 +89,7 @@ export function CartView({
                   "Outfit"
                 )}
               </p>
-              <p className="text-sm text-muted">Size {l.size}</p>
+              {l.size !== ONE_SIZE && <p className="text-sm text-muted capitalize">{sizeText(l.size)}</p>}
               {l.outfit && <p className="text-sm tabular-nums">{formatRwf(l.outfit.priceRwf)}</p>}
               {l.problem && <p className="text-sm font-medium text-red-800">{l.problem}</p>}
               <div className="mt-1 flex flex-wrap items-center gap-3">
@@ -199,7 +200,6 @@ function Checkout({
         <div className="mt-1 border-t border-border pt-2">
           <Row label="Total" value={fee === null ? "–" : formatRwf(subtotal + fee)} strong />
         </div>
-        <p className="mt-2 text-muted">Your sizes are held for you while Huza confirms your order.</p>
       </section>
 
       <FormError state={state} />

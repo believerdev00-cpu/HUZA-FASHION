@@ -16,6 +16,7 @@ import {
   MomoForm,
 } from "./track-forms";
 import { ClearCart } from "./clear-cart";
+import { sizeText } from "@/lib/collection/one-size";
 
 export const metadata: Metadata = {
   title: "Track my order",
@@ -184,7 +185,7 @@ function OrderView({
         {view.items.map((i, n) => (
           <Row
             key={n}
-            label={`${i.name}${i.size ? ` · size ${i.size}` : ""}${i.quantity > 1 ? ` × ${i.quantity}` : ""}`}
+            label={`${i.name}${i.size ? ` · ${sizeText(i.size)}` : ""}${i.quantity > 1 ? ` × ${i.quantity}` : ""}`}
             value={
               m.subtotalRwf === null
                 ? "Price to come"

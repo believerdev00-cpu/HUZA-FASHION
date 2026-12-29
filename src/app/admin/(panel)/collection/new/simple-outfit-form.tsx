@@ -5,7 +5,7 @@ import { inputClass, Result, Submit } from "../../form-bits";
 import { addSimpleOutfitAction, photoSlotAction } from "../actions";
 
 // Add outfit in one step: photos (at most 4), short description,
-// price, sizes (name + pieces ready) and "Show on the home page".
+// price, optional size names and "Show on the home page". No stock count.
 // Photos upload as soon as they are chosen (to a private staging area); the
 // server cleans them and puts the outfit live when the form is saved.
 
@@ -13,12 +13,10 @@ const ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.hei
 const MAX_BYTES = 10 * 1024 * 1024;
 
 type Pic = { key: string; preview: string; status: "uploading" | "done" | "error"; path?: string; message?: string };
-type SizeRow = { key: string; label: string; stock: string };
 
-export function SimpleOutfitForm({ maxPhotos, maxSizes, maxDescription }: { maxPhotos: number; maxSizes: number; maxDescription: number }) {
+export function SimpleOutfitForm({ maxPhotos, maxDescription }: { maxPhotos: number; maxDescription: number }) {
   const [state, action] = useActionState(addSimpleOutfitAction, {});
   const [pics, setPics] = useState<Pic[]>([]);
-  const [sizes, setSizes] = useState<SizeRow[]>(() => [{ key: crypto.randomUUID(), label: "", stock: "" }]);
   const [description, setDescription] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const previews = useRef<string[]>([]);
@@ -56,7 +54,6 @@ export function SimpleOutfitForm({ maxPhotos, maxSizes, maxDescription }: { maxP
     if (fileInput.current) fileInput.current.value = "";
   }
 
-  const setSize = (key: string, patch: Partial<SizeRow>) => setSizes((l) => l.map((s) => (s.key === key ? { ...s, ...patch } : s)));
 
   return (
     <form action={action} className="grid gap-6">
@@ -126,37 +123,14 @@ export function SimpleOutfitForm({ maxPhotos, maxSizes, maxDescription }: { maxP
         <input name="priceRwf" required inputMode="numeric" className={inputClass} placeholder="e.g. 25000" />
       </label>
 
-      {/* ── Sizes ── */}
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 font-semibold">Sizes</legend>
-        <p className="text-sm text-muted">Each size and how many pieces are ready, e.g. S 2, M 3, L 1. Use 0 if none are ready yet.</p>
-        {sizes.map((s, i) => (
-          <div key={s.key} className="flex items-end gap-2">
-            <label className="grid flex-1 gap-1 text-sm sm:max-w-40">
-              <span className={i === 0 ? "" : "sr-only"}>Size</span>
-              <input name="sizeLabel" value={s.label} onChange={(e) => setSize(s.key, { label: e.target.value })} maxLength={10} className={inputClass} placeholder="M" aria-label={`Size ${i + 1}`} />
-            </label>
-            <label className="grid flex-1 gap-1 text-sm sm:max-w-40">
-              <span className={i === 0 ? "" : "sr-only"}>Pieces ready</span>
-              <input name="sizeStock" value={s.stock} onChange={(e) => setSize(s.key, { stock: e.target.value })} inputMode="numeric" className={inputClass} placeholder="0" aria-label={`Pieces ready, size ${i + 1}`} />
-            </label>
-            {sizes.length > 1 && (
-              <button type="button" onClick={() => setSizes((l) => l.filter((x) => x.key !== s.key))} className="min-h-12 px-2 text-sm text-muted underline underline-offset-4">
-                Remove
-              </button>
-            )}
-          </div>
-        ))}
-        {sizes.length < maxSizes && (
-          <button
-            type="button"
-            onClick={() => setSizes((l) => [...l, { key: crypto.randomUUID(), label: "", stock: "" }])}
-            className="justify-self-start rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium"
-          >
-            + Add another size
-          </button>
-        )}
-      </fieldset>
+      {/* ── Sizes (optional) ── */}
+      <label className="grid gap-1 sm:max-w-md">
+        <span className="font-semibold">
+          Sizes <span className="font-normal text-muted">(optional)</span>
+        </span>
+        <input name="sizes" maxLength={120} className={inputClass} placeholder="e.g. S, M, L, XL" />
+        <span className="text-xs text-muted">Separate sizes with commas. Leave empty if the outfit has one size. It never shows as sold out.</span>
+      </label>
 
       {/* ── Where it shows ── */}
       <fieldset className="grid gap-2">

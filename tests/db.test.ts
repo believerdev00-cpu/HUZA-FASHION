@@ -444,12 +444,24 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
         (e: { code: string; message: string }) => e.code === "out_of_stock" && /Test Dress in size M/.test(e.message),
       );
       assert.deepEqual([await stockOf(m1.id), await stockOf(s2.id)], [1, 1]);
-      assert.equal(await db.order.count(), 1);
+      assert.equal(await db.order.count(), 1); // (before the simple-outfit order below)
 
       // Cancelling puts every piece back.
       const { cancelOrder } = await import("@/lib/orders/stock");
       await cancelOrder(placed.orderId, "STAFF");
       assert.deepEqual([await stockOf(m1.id), await stockOf(l1.id), await stockOf(s2.id)], [3, 1, 2]);
+
+      // Outfits added with the simple form don't count stock: always orderable, nothing held.
+      const simpleTemplate = await db.measurementTemplate.create({ data: { name: "Sizes only", version: 1, fields: [], retired: true } });
+      const shirt = await db.outfit.create({
+        data: { slug: "test-shirt", name: "Shirt", description: "x", fabric: "", audience: "WOMEN", priceRwf: 10000, status: "PUBLISHED", templateId: simpleTemplate.id },
+      });
+      const xl = await db.measurementSet.create({ data: { outfitId: shirt.id, label: "XL", measurements: {}, stockAvailable: 0 } });
+      const simple = await o.placeOrder({ ...contact(), type: "CART", paymentMethod: "CASH_ON_DELIVERY", items: [{ outfitSlug: "test-shirt", setLabel: "XL", qty: 5 }] });
+      const simpleOrder = await db.order.findUniqueOrThrow({ where: { id: simple.orderId }, include: { reservations: true } });
+      assert.equal(simpleOrder.totalRwf, 50000 + 2000);
+      assert.equal(simpleOrder.reservations.length, 0);
+      assert.equal(await stockOf(xl.id), 0);
 
       const cart = (items: { outfitSlug: string; setLabel: string; qty: number }[]) =>
         o.placeOrder({ ...contact(), type: "CART", paymentMethod: "CASH_ON_DELIVERY", items });
@@ -897,7 +909,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
         description: "Kitenge wrap. Blue and gold, knee length.",
         priceRwf: "25000",
         featured: true,
-        sizes: [{ label: "m", stock: "3" }, { label: "L", stock: "" }],
+        sizes: ["m", "L"],
         photoPaths: [staged(), staged()],
       };
       const a = await c.createSimpleOutfit(input, admin, { clean });
@@ -909,7 +921,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.equal(c.nameFromDescription("blue and gold kitenge dress with short sleeves for weddings"), "Blue and gold kitenge dress with short");
       assert.equal(row.priceRwf, 25000);
       assert.equal(row.fabric, "");
-      assert.deepEqual(row.sets.map((x) => [x.label, x.stockAvailable, x.measurements]), [["L", 0, {}], ["M", 3, {}]]);
+      assert.deepEqual(row.sets.map((x) => [x.label, x.measurements]), [["L", {}], ["M", {}]]);
       assert.equal(row.photos.length, 2);
       assert.equal(row.photos[0]?.storagePath, cleaned[0]);
       assert.equal(row.template.name, "Sizes only");
@@ -918,8 +930,9 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.equal(await auditCount("OUTFIT_CHANGED"), 1);
 
       // A second one reuses the same built-in template and gets a free web address.
-      const b = await c.createSimpleOutfit({ ...input, featured: false, photoPaths: [staged()] }, admin, { clean });
-      const rowB = await m.db().outfit.findUniqueOrThrow({ where: { id: b.id } });
+      const b = await c.createSimpleOutfit({ ...input, featured: false, sizes: [], photoPaths: [staged()] }, admin, { clean });
+      const rowB = await m.db().outfit.findUniqueOrThrow({ where: { id: b.id }, include: { sets: true } });
+      assert.deepEqual(rowB.sets.map((x) => x.label), ["ONE SIZE"]); // no sizes = one size
       assert.equal(rowB.templateId, row.templateId);
       assert.equal(rowB.slug, "kitenge-wrap-2");
       assert.equal(rowB.featured, false);
@@ -929,11 +942,9 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       await assert.rejects(c.createSimpleOutfit({ ...input, photoPaths: [] }, admin, { clean }), /at least one photo/);
       await assert.rejects(c.createSimpleOutfit({ ...input, photoPaths: [1, 2, 3, 4, 5].map(staged) }, admin, { clean }), /At most 4 photos/);
       await assert.rejects(c.createSimpleOutfit({ ...input, photoPaths: ["outfits/x.webp"] }, admin, { clean }), /not found/);
-      await assert.rejects(c.createSimpleOutfit({ ...input, sizes: [] }, admin, { clean }), /at least one size/);
-      await assert.rejects(c.createSimpleOutfit({ ...input, sizes: [{ label: "M", stock: 1 }, { label: "m", stock: 2 }] }, admin, { clean }), /listed twice/);
+      await assert.rejects(c.createSimpleOutfit({ ...input, sizes: ["M", "m"] }, admin, { clean }), /listed twice/);
       await assert.rejects(c.createSimpleOutfit({ ...input, priceRwf: "0" }, admin, { clean }), /price/);
       await assert.rejects(c.createSimpleOutfit({ ...input, description: "x".repeat(301) }, admin, { clean }), /under 300/);
-      await assert.rejects(c.createSimpleOutfit({ ...input, sizes: [{ label: "M", stock: "-1" }] }, admin, { clean }), /negative/);
       await assert.rejects(m.createTemplate("sizes only", [{ key: "bust", label: "Bust" }], admin), /used by the shop/);
     });
 

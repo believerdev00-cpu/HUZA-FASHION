@@ -1,3 +1,4 @@
+import { sizeText } from "@/lib/collection/one-size";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { STAGE_TEXT, type Stage } from "@/lib/orders/stage";
@@ -100,7 +101,7 @@ export function OrderCardLink({ order, now }: { order: Card; now: number }) {
         </div>
         <p className="text-lg font-semibold">
           {order.title}
-          {order.size && <span className="font-normal text-muted"> · size {order.size}</span>}
+          {order.size && <span className="font-normal text-muted"> · {sizeText(order.size)}</span>}
         </p>
         <p className="text-sm text-muted">
           {TYPE_LABEL[order.type]} · <span className="font-mono">{order.trackingCode}</span>
