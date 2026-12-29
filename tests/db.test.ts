@@ -894,8 +894,7 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
         return { path: finalPath, width: 600, height: 800 };
       };
       const input = {
-        name: "Kitenge Wrap",
-        description: "Blue and gold, knee length.",
+        description: "Kitenge wrap. Blue and gold, knee length.",
         priceRwf: "25000",
         featured: true,
         sizes: [{ label: "m", stock: "3" }, { label: "L", stock: "" }],
@@ -905,7 +904,9 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       const row = await m.db().outfit.findUniqueOrThrow({ where: { id: a.id }, include: { sets: { orderBy: { label: "asc" } }, photos: { orderBy: { sortOrder: "asc" } }, template: true } });
       assert.equal(row.status, "PUBLISHED");
       assert.equal(row.featured, true);
+      assert.equal(row.name, "Kitenge wrap");
       assert.equal(row.slug, "kitenge-wrap");
+      assert.equal(c.nameFromDescription("blue and gold kitenge dress with short sleeves for weddings"), "Blue and gold kitenge dress with short");
       assert.equal(row.priceRwf, 25000);
       assert.equal(row.fabric, "");
       assert.deepEqual(row.sets.map((x) => [x.label, x.stockAvailable, x.measurements]), [["L", 0, {}], ["M", 3, {}]]);

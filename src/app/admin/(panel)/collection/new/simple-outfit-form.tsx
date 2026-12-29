@@ -4,7 +4,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { inputClass, Result, Submit } from "../../form-bits";
 import { addSimpleOutfitAction, photoSlotAction } from "../actions";
 
-// Add outfit in one step: photos (at most 4), name, short description,
+// Add outfit in one step: photos (at most 4), short description,
 // price, sizes (name + pieces ready) and "Show on the home page".
 // Photos upload as soon as they are chosen (to a private staging area); the
 // server cleans them and puts the outfit live when the form is saved.
@@ -102,11 +102,7 @@ export function SimpleOutfitForm({ maxPhotos, maxSizes, maxDescription }: { maxP
         <p className="text-xs text-muted">Up to {maxPhotos} photos. The first is the main photo. JPEG, PNG, WebP or iPhone photos, up to 10 MB; location and camera details are removed.</p>
       </fieldset>
 
-      {/* ── Name, description, price ── */}
-      <label className="grid gap-1">
-        <span className="font-semibold">Name</span>
-        <input name="name" required maxLength={120} className={inputClass} placeholder="e.g. Kitenge wrap dress" />
-      </label>
+      {/* ── Description, price ── */}
 
       <label className="grid gap-1">
         <span className="font-semibold">Short description</span>
@@ -121,7 +117,7 @@ export function SimpleOutfitForm({ maxPhotos, maxSizes, maxDescription }: { maxP
           placeholder="e.g. Blue and gold kitenge, knee length, short sleeves."
         />
         <span className="text-xs text-muted">
-          {description.length}/{maxDescription} · also read aloud to blind clients, so say what it looks like.
+          {description.length}/{maxDescription} · the first words become the outfit's title in the shop and the cart. Also read aloud to blind clients, so say what it looks like.
         </span>
       </label>
 

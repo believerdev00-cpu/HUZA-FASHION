@@ -116,7 +116,6 @@ export async function createOutfit(input: OutfitInput, admin: Admin): Promise<{ 
 // ─── Simple "Add outfit" (photos, name, short description, price, sizes) ──
 
 const simpleSchema = z.object({
-  name: z.string().trim().min(1, "Enter the outfit's name").max(120, "Keep the name under 120 characters"),
   description: z
     .string()
     .trim()
@@ -140,6 +139,22 @@ const simpleSchema = z.object({
 
 export type SimpleOutfitInput = z.input<typeof simpleSchema>;
 
+/**
+ * The owner adds outfits without a name: the name (used in the cart, orders
+ * and admin lists) is the start of the short description, cut at a word.
+ */
+export function nameFromDescription(description: string): string {
+  const firstLine = description.trim().split(/[\n.!?]/)[0]!.trim() || description.trim();
+  const words = firstLine.split(/\s+/);
+  let name = "";
+  for (const w of words) {
+    if ((name + " " + w).trim().length > 40) break;
+    name = (name + " " + w).trim();
+  }
+  name = (name || firstLine.slice(0, 40)).replace(/[,;:\-–]+$/, "").trim();
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 function labelSchemaFor() {
   return z.string().trim().toUpperCase().min(1, "Enter each size name, e.g. M").max(10, "Keep each size name under 10 characters");
 }
@@ -159,7 +174,7 @@ export async function createSimpleOutfit(
 ): Promise<{ id: string; slug: string }> {
   const parsed = simpleSchema.safeParse(input);
   if (!parsed.success) fail(parsed);
-  const d = parsed.data;
+  const d = { ...parsed.data, name: nameFromDescription(parsed.data.description) };
 
   const sizes = d.sizes.map((sz) => {
     const stock = stockSchema.safeParse(sz.stock === "" ? 0 : sz.stock);
@@ -210,7 +225,7 @@ export async function createSimpleOutfit(
             status: "PUBLISHED",
             templateId: template.id,
             photos: {
-              create: photos.map((p, i) => ({ storagePath: p.path, alt: d.name, width: p.width, height: p.height, sortOrder: i })),
+              create: photos.map((p, i) => ({ storagePath: p.path, alt: d.description.slice(0, 200), width: p.width, height: p.height, sortOrder: i })),
             },
             sets: { create: sizes.map((sz) => ({ label: sz.label, measurements: {}, stockAvailable: sz.stock })) },
           },

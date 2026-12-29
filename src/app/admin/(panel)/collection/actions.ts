@@ -85,7 +85,6 @@ export async function addSimpleOutfitAction(_prev: ActionResult, fd: FormData): 
   const result = await run(async (admin) => {
     const outfit = await createSimpleOutfit(
       {
-        name: str(fd, "name"),
         description: str(fd, "description"),
         priceRwf: str(fd, "priceRwf").replace(/[\s,]/g, ""),
         featured: fd.get("featured") === "on",
