@@ -8,6 +8,7 @@ import { requireAdmin } from "@/lib/auth/admin";
 import {
   getAdminOutfit,
   MAX_PHOTOS_PER_OUTFIT,
+  SHORT_DESCRIPTION_MAX,
   outfitFormOptions,
 } from "@/lib/collection/admin";
 import { db } from "@/lib/db";
@@ -19,6 +20,7 @@ import {
 } from "../actions";
 import { StatusBadge, Thumb } from "../bits";
 import { OutfitForm } from "../outfit-form";
+import { SimpleDetailsForm } from "./simple-details";
 import {
   AddFromRequest,
   DeleteOutfit,
@@ -328,6 +330,12 @@ async function OutfitAdmin({
         <h2 id="details" className="mb-3 font-display text-2xl font-semibold">
           Details
         </h2>
+        {outfit.fields.length === 0 ? (
+          <SimpleDetailsForm
+            maxDescription={SHORT_DESCRIPTION_MAX}
+            outfit={{ id: outfit.id, name: outfit.name, description: outfit.description, priceRwf: outfit.priceRwf, featured: outfit.featured }}
+          />
+        ) : (
         <OutfitForm
           options={options}
           templateLocked={outfit.sets.length > 0}
@@ -345,6 +353,7 @@ async function OutfitAdmin({
             sortOrder: outfit.sortOrder,
           }}
         />
+        )}
       </section>
 
       {/* ── Delete ── */}

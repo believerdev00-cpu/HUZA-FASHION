@@ -114,7 +114,7 @@ export function SimpleOutfitForm({ maxPhotos, maxDescription }: { maxPhotos: num
           placeholder="e.g. Blue and gold kitenge, knee length, short sleeves."
         />
         <span className="text-xs text-muted">
-          {description.length}/{maxDescription} · the first words become the outfit's title in the shop and the cart. Also read aloud to blind clients, so say what it looks like.
+          {description.length}/{maxDescription} · the first words become the outfit&apos;s title in the shop and the cart. Also read aloud to blind clients, so say what it looks like.
         </span>
       </label>
 

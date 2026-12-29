@@ -939,6 +939,15 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       // Hidden from the Templates page.
       assert.ok(!(await m.listTemplates()).some((t) => t.name === "Sizes only"));
 
+      // Editing: title, description, price and home page; empty title = from the description.
+      await c.updateSimpleOutfit(a.id, { name: "", description: "Mustard two-piece. Stylish.", priceRwf: "30000", featured: false }, admin);
+      const edited = await m.db().outfit.findUniqueOrThrow({ where: { id: a.id } });
+      assert.deepEqual([edited.name, edited.description, edited.priceRwf, edited.featured, edited.slug], ["Mustard two-piece", "Mustard two-piece. Stylish.", 30000, false, "kitenge-wrap"]);
+      await c.updateSimpleOutfit(a.id, { name: "Gold set", description: "Mustard two-piece. Stylish.", priceRwf: "30000", featured: true }, admin);
+      assert.equal((await m.db().outfit.findUniqueOrThrow({ where: { id: a.id } })).name, "Gold set");
+      await assert.rejects(c.updateSimpleOutfit(a.id, { name: "", description: "", priceRwf: "30000", featured: false }, admin), /short description/);
+      await assert.rejects(c.updateSimpleOutfit(a.id, { name: "", description: "x", priceRwf: "0", featured: false }, admin), /price/);
+
       await assert.rejects(c.createSimpleOutfit({ ...input, photoPaths: [] }, admin, { clean }), /at least one photo/);
       await assert.rejects(c.createSimpleOutfit({ ...input, photoPaths: [1, 2, 3, 4, 5].map(staged) }, admin, { clean }), /At most 4 photos/);
       await assert.rejects(c.createSimpleOutfit({ ...input, photoPaths: ["outfits/x.webp"] }, admin, { clean }), /not found/);

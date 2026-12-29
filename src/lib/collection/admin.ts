@@ -241,6 +241,37 @@ export async function createSimpleOutfit(
   }
 }
 
+const simpleEditSchema = z.object({
+  name: z.string().trim().max(120, "Keep the title under 120 characters"),
+  description: simpleSchema.shape.description,
+  priceRwf: simpleSchema.shape.priceRwf,
+  featured: z.boolean(),
+});
+
+/**
+ * Edit an outfit added with the simple form: title, short description, price
+ * and "show on the home page". An empty title is made from the description.
+ * The web address stays the same, so shared links keep working.
+ */
+export async function updateSimpleOutfit(id: string, input: z.input<typeof simpleEditSchema>, admin: Admin): Promise<void> {
+  const parsed = simpleEditSchema.safeParse(input);
+  if (!parsed.success) fail(parsed);
+  const d = parsed.data;
+  const name = d.name || nameFromDescription(d.description);
+  await db().$transaction(async (tx) => {
+    const o = await tx.outfit.findUnique({ where: { id }, select: { name: true, description: true, priceRwf: true, featured: true, template: { select: { fields: true } } } });
+    if (!o) throw new CollectionError("Outfit not found.");
+    if (Array.isArray(o.template.fields) && o.template.fields.length > 0) throw new CollectionError("This outfit has measurements: use the full details form.");
+    await tx.outfit.update({ where: { id }, data: { name, description: d.description, priceRwf: d.priceRwf, featured: d.featured } });
+    const notes = [];
+    if (name !== o.name) notes.push(`title "${o.name}" → "${name}"`);
+    if (d.description !== o.description) notes.push("description changed");
+    if (d.priceRwf !== o.priceRwf) notes.push(`price ${o.priceRwf} → ${d.priceRwf} RWF`);
+    if (d.featured !== o.featured) notes.push(d.featured ? "now on the home page" : "off the home page");
+    await log(tx, admin, id, notes.length ? `Outfit details changed (${notes.join("; ")})` : "Outfit saved (no change)");
+  });
+}
+
 /** Two saves taking the same web address at the same moment: the database refuses the second. */
 async function slugRace<T>(run: () => Promise<T>): Promise<T> {
   try {
