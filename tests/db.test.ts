@@ -599,6 +599,28 @@ describe("database rules", { skip: !url && "set TEST_DATABASE_URL to a local dat
       assert.ok(order.confirmedAt);
     });
 
+    it("transaction IDs are unique per payment method: refused twice in one method, allowed once in each", async () => {
+      const db = m.db();
+      await db.settings.update({ where: { id: 1 }, data: { bankName: "Equity Bank", bankAccountNumber: "4012113520108", bankAccountName: "Test Owner" } });
+      await makeSet("M", 5);
+      const order = (method: "MTN_MOMO" | "BANK_TRANSFER") =>
+        o.placeOrder({ ...contact(), type: "READY_MADE", outfitSlug: "test-dress", setLabel: "M", paymentMethod: method });
+      const [m1, m2, b1, b2] = [await order("MTN_MOMO"), await order("MTN_MOMO"), await order("BANK_TRANSFER"), await order("BANK_TRANSFER")];
+      await o.submitMomoPayment(m1.orderId, "SAME123456");
+      await assert.rejects(o.submitMomoPayment(m2.orderId, "same 123456"), { code: "reference_used" });
+      const bank = await o.submitMomoPayment(b1.orderId, "SAME123456"); // same text, other method: allowed
+      await assert.rejects(o.submitMomoPayment(b2.orderId, "SAME123456"), { code: "reference_used" });
+      assert.equal((await db.payment.findUniqueOrThrow({ where: { id: bank.id } })).providerRef, "bank:SAME123456");
+      // The admin typing an already-used ID when approving is refused too, within the method.
+      const late = await o.submitMomoPayment(b2.orderId, "", new Date(), {
+        receiptStagingPath: `incoming/${crypto.randomUUID()}`,
+        storeReceipt: async (_s, id) => ({ path: `receipts/${id}/x.webp`, type: "image/webp" as const }),
+      });
+      await assert.rejects(o.verifyPayment(late.id, staff, new Date(), { amountReceivedRwf: 42000, reference: "SAME123456" }), { code: "reference_used" });
+      // Nothing was counted by any of this.
+      assert.equal((await db.order.aggregate({ _sum: { amountPaidRwf: true } }))._sum.amountPaidRwf, 0);
+    });
+
     it("a checkout sent twice (double tap) places one order", async () => {
       await makeSet("M", 5);
       const token = crypto.randomUUID();
