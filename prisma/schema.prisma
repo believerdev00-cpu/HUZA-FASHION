@@ -20,27 +20,59 @@ datasource db {
   // URLs are set in prisma.config.ts (CLI) and src/lib/db.ts (app runtime).
 }
 
-// ════════ STAFF — the only people who log in ════════
+// ════════ ADMIN — the only account that logs in ════════
+// One role: admin, with full access. The seed creates THE admin account.
+// Rows left over from the earlier four-role design (director, tailor, sales,
+// delivery) were switched off (active = false) by the admin_only migration;
+// they stay only so the history still shows who did what.
 
-enum StaffRole {
-  DIRECTOR
-  TAILOR
-  SALES
-  DELIVERY
+model AdminUser {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  active         Boolean  @default(true)
+  /// Raised when the password changes: every session made before is refused.
+  sessionVersion Int      @default(0)
+  /// Two-step login. The secret is encrypted (src/lib/auth/two-factor.ts); it
+  /// is only in use once totpEnabledAt is set.
+  totpSecret         String?
+  totpEnabledAt      DateTime?
+  /// The last 30-second step accepted, so a code never works twice.
+  totpLastStep       Int      @default(0)
+  /// HMAC hashes; each code is removed when used.
+  recoveryCodeHashes String[] @default([])
+  /// One-time setup code (SHA-256 hash) needed before two-step login can be
+  /// set up, so a password alone is never enough to link a phone. Issued by
+  /// the seed, npm run admin:setup-code or npm run admin:reset-2fa.
+  totpSetupCodeHash      String?
+  totpSetupCodeExpiresAt DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  paymentsRecorded Payment[]
+  auditEvents      AuditEvent[]
+  notes            StaffNote[]
 }
 
-model StaffUser {
-  id           String    @id @default(cuid())
-  name         String
-  email        String    @unique
-  passwordHash String
-  role         StaffRole
-  active       Boolean   @default(true)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+// ════════ PERSONNEL — records only, they never log in ════════
 
-  deliveries       Order[]   @relation("AssignedDelivery")
-  paymentsRecorded Payment[]
+/// An employee record kept by the admin (tailors, delivery people…). No
+/// password and no access to the system: it is used to assign deliveries
+/// and to record who did the work.
+model Employee {
+  id        String   @id @default(cuid())
+  name      String
+  jobTitle  String // free text: "Tailor", "Delivery", "Sales"…
+  phone     String?
+  notes     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deliveries Order[] @relation("AssignedDelivery")
+
+  @@index([active, name])
 }
 
 // ════════ COLLECTION ════════
@@ -63,9 +95,9 @@ enum OutfitStatus {
 /// version + 1) — see src/lib/collection/templates.ts.
 model MeasurementTemplate {
   id        String   @id @default(cuid())
-  name      String   // "Dress", "Shirt", "Trousers", "Suit"
+  name      String // "Dress", "Shirt", "Trousers", "Suit"
   version   Int      @default(1)
-  fields    Json     // ordered: [{ "key": "bust", "label": "Bust" }, ...]
+  fields    Json // ordered: [{ "key": "bust", "label": "Bust" }, ...]
   retired   Boolean  @default(false) // hidden from "new outfit" once a newer version exists
   createdAt DateTime @default(now())
   outfits   Outfit[]
@@ -81,26 +113,26 @@ model Occasion {
 }
 
 model Outfit {
-  id          String       @id @default(cuid())
-  slug        String       @unique
-  name        String
-  description String
-  fabric      String
-  audience    Audience
-  priceRwf    Int          // RWF has no decimals
-  status      OutfitStatus @default(DRAFT)
-  featured    Boolean      @default(false)
-  sortOrder   Int          @default(0)
+  id              String                      @id @default(cuid())
+  slug            String                      @unique
+  name            String
+  description     String
+  fabric          String
+  audience        Audience
+  priceRwf        Int // RWF has no decimals
+  status          OutfitStatus                @default(DRAFT)
+  featured        Boolean                     @default(false)
+  sortOrder       Int                         @default(0)
   /// Cannot change while the outfit has measurement sets (database trigger).
-  templateId  String
-  template    MeasurementTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
-  occasions   Occasion[]
-  photos      OutfitPhoto[]
-  sets        MeasurementSet[]
+  templateId      String
+  template        MeasurementTemplate         @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  occasions       Occasion[]
+  photos          OutfitPhoto[]
+  sets            MeasurementSet[]
   requestedGroups RequestedMeasurementGroup[]
-  orderItems  OrderItem[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  orderItems      OrderItem[]
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
 
   @@index([status, audience])
 }
@@ -120,8 +152,8 @@ model MeasurementSet {
   id             String   @id @default(cuid())
   outfitId       String
   outfit         Outfit   @relation(fields: [outfitId], references: [id], onDelete: Cascade)
-  label          String   // "A", "B", "C"
-  measurements   Json     // { "bust": 92, "waist": 74, ... } keys from the outfit's template
+  label          String // "A", "B", "C"
+  measurements   Json // { "bust": 92, "waist": 74, ... } keys from the outfit's template
   /// On sale right now; held pieces are already subtracted. DB CHECK >= 0.
   stockAvailable Int      @default(0)
   active         Boolean  @default(true)
@@ -138,16 +170,16 @@ model MeasurementSet {
 // No link to any order or person, so the deletion job never touches it.
 
 model RequestedMeasurementGroup {
-  id               String    @id @default(cuid())
+  id               String                      @id @default(cuid())
   outfitId         String
-  outfit           Outfit    @relation(fields: [outfitId], references: [id], onDelete: Cascade)
-  measurements     Json      // reference values; requests within the margin join this group
-  requestCount     Int       @default(0)
-  firstRequestedAt DateTime  @default(now())
-  lastRequestedAt  DateTime  @default(now())
+  outfit           Outfit                      @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  measurements     Json // reference values; requests within the margin join this group
+  requestCount     Int                         @default(0)
+  firstRequestedAt DateTime                    @default(now())
+  lastRequestedAt  DateTime                    @default(now())
   alertSentAt      DateTime? // threshold alert already sent
-  addedAsSetId     String?   @unique
-  addedAsSet       MeasurementSet? @relation(fields: [addedAsSetId], references: [id], onDelete: SetNull)
+  addedAsSetId     String?                     @unique
+  addedAsSet       MeasurementSet?             @relation(fields: [addedAsSetId], references: [id], onDelete: SetNull)
   months           RequestedMeasurementMonth[]
 
   @@index([outfitId, requestCount])
@@ -157,8 +189,8 @@ model RequestedMeasurementGroup {
 model RequestedMeasurementMonth {
   groupId String
   group   RequestedMeasurementGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  month   DateTime @db.Date // first day of the month
-  count   Int      @default(0)
+  month   DateTime                  @db.Date // first day of the month
+  count   Int                       @default(0)
 
   @@id([groupId, month])
 }
@@ -182,10 +214,11 @@ enum OrderStatus {
 }
 
 enum CancelReason {
-  STAFF            // cancelled by staff in the admin
-  REFUSED_AT_DOOR  // cash-on-delivery refused at delivery
-  QUOTE_EXPIRED    // custom-design price not accepted in time
-  HOLD_EXPIRED     // unconfirmed ready-made order, stock hold ran out
+  STAFF // cancelled by staff in the admin
+  REFUSED_AT_DOOR // cash-on-delivery refused at delivery
+  QUOTE_EXPIRED // custom-design price not accepted in time
+  HOLD_EXPIRED // unconfirmed ready-made order, stock hold ran out
+  QUOTE_DECLINED // custom design: the client said no to the price
 }
 
 enum PaymentMethod {
@@ -193,40 +226,63 @@ enum PaymentMethod {
   AIRTEL_MONEY
   CARD
   CASH_ON_DELIVERY
+  /// Manual: the client transfers to Huza's bank account and uploads the receipt; the admin checks it.
+  BANK_TRANSFER
 }
 
 model Order {
-  id               String        @id @default(cuid())
-  trackingCode     String        @unique // random, e.g. "HZ-7KQM-3XPD-9TWR" — never sequential
-  type             OrderType
-  status           OrderStatus   @default(RECEIVED)
-  paymentMethod    PaymentMethod?
-  currency         String        @default("RWF")
-  subtotalRwf      Int?          // null until Huza prices a custom design
-  deliveryFeeRwf   Int           @default(0)
-  totalRwf         Int?
-  amountPaidRwf    Int           @default(0) // updated in the same transaction as each Payment
-  depositPercent   Int           // copied from Settings when the order is placed
-  deliveryZoneId   String?
-  deliveryZone     DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
-  deliveryZoneName String?       // snapshot, survives zone edits
-  assignedToId     String?
-  assignedTo       StaffUser?    @relation("AssignedDelivery", fields: [assignedToId], references: [id], onDelete: SetNull)
-  readyDate        DateTime?     @db.Date
-  confirmedAt      DateTime?     // COD confirmed by staff, or first successful online payment
-  priceSentAt      DateTime?
-  deliveredAt      DateTime?
-  cancelledAt      DateTime?
-  cancelReason     CancelReason?
+  id                    String         @id @default(cuid())
+  trackingCode          String         @unique // random, e.g. "HZ-7KQM-3XPD-9TWR" — never sequential
+  /// One-time token from the checkout form: a double tap can't place two orders.
+  checkoutToken         String?        @unique
+  type                  OrderType
+  status                OrderStatus    @default(RECEIVED)
+  paymentMethod         PaymentMethod?
+  currency              String         @default("RWF")
+  subtotalRwf           Int? // null until Huza prices a custom design
+  deliveryFeeRwf        Int            @default(0)
+  totalRwf              Int?
+  amountPaidRwf         Int            @default(0) // updated in the same transaction as each Payment
+  depositPercent        Int // copied from Settings when the order is placed
+  deliveryZoneId        String?
+  deliveryZone          DeliveryZone?  @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  deliveryZoneName      String? // snapshot, survives zone edits
+  assignedToId          String?
+  assignedTo            Employee?      @relation("AssignedDelivery", fields: [assignedToId], references: [id], onDelete: SetNull)
+  readyDate             DateTime?      @db.Date
+  confirmedAt           DateTime? // COD confirmed by staff, or first successful online payment
+  priceSentAt           DateTime?
+  deliveredAt           DateTime?
+  /// Ready-made only: Settings.exchangeDays copied when the order is
+  /// delivered, so a later policy change never shortens (or lengthens) this
+  /// client's exchange window. Null: delivered before a number was set.
+  exchangeDays          Int?
+  cancelledAt           DateTime?
+  cancelReason          CancelReason?
   personalDataDeletedAt DateTime?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
 
-  items        OrderItem[]
-  payments     Payment[]
-  reservations StockReservation[]
-  personal     OrderPersonalData?
-  designPhotos CustomDesignPhoto[]
+  items         OrderItem[]
+  payments      Payment[]
+  reservations  StockReservation[]
+  personal      OrderPersonalData?
+  designPhotos  CustomDesignPhoto[]
+  auditEvents   AuditEvent[]
+  staffNotes    StaffNote[]
+  notifications Notification[]
+
+  /// Custom design: Huza's note sent with the price. Cleared by the deletion
+  /// job, because staff may mention details from the client's design.
+  quoteNote       String?
+  /// Custom design: the client accepted the price on the tracking page.
+  quoteAcceptedAt DateTime?
+  /// Cancelled orders: money received from the client that has not been
+  /// refunded (or settled without refund) yet. Set when the order is
+  /// cancelled, raised when a payment arrives after the cancellation,
+  /// lowered by each refund. The client's details are kept while it is
+  /// above 0, so Huza can still reach them to refund. CHECK >= 0.
+  refundDueRwf    Int       @default(0)
 
   @@index([type, status])
   @@index([createdAt])
@@ -240,9 +296,9 @@ model OrderItem {
   order            Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   outfitId         String?
   outfit           Outfit?         @relation(fields: [outfitId], references: [id], onDelete: SetNull)
-  measurementSetId String?         // ready-made only
+  measurementSetId String? // ready-made only
   measurementSet   MeasurementSet? @relation(fields: [measurementSetId], references: [id], onDelete: SetNull)
-  outfitName       String          // snapshots: reports survive outfit edits or removal
+  outfitName       String // snapshots: reports survive outfit edits or removal
   setLabel         String?
   fabric           String?
   quantity         Int             @default(1)
@@ -258,7 +314,7 @@ model OrderPersonalData {
   orderId String  @id
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   name    String
-  phone   String  // E.164, e.g. +250788123456 — checked with trackingCode on lookup
+  phone   String // E.164, e.g. +250788123456 — checked with trackingCode on lookup
   email   String?
   address String
   notes   String? // delivery notes, custom-design notes
@@ -267,23 +323,23 @@ model OrderPersonalData {
 model OrderItemMeasurement {
   orderItemId String    @id
   item        OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  values      Json      // the client's own measurements
+  values      Json // the client's own measurements
 }
 
 model CustomDesignPhoto {
   id          String   @id @default(cuid())
   orderId     String
   order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  storagePath String   // PRIVATE bucket "custom-designs"; the file is deleted too
+  storagePath String // PRIVATE bucket "custom-designs"; the file is deleted too
   createdAt   DateTime @default(now())
 }
 
 // ════════ STOCK HOLDS ════════
 
 enum ReservationStatus {
-  HELD      // stock taken off sale, waiting for payment or COD confirmation
+  HELD // stock taken off sale, waiting for payment or COD confirmation
   CONFIRMED // paid or confirmed — no longer expires
-  RELEASED  // returned to stock (expired or order cancelled)
+  RELEASED // returned to stock (expired or order cancelled)
 }
 
 model StockReservation {
@@ -326,15 +382,29 @@ model Payment {
   order        Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
   kind         PaymentKind
   method       PaymentMethod
-  provider     String        // "manual" | "flutterwave" | "paypack"
+  provider     String // "manual" | "flutterwave" | "paypack"
   providerRef  String?
   amountRwf    Int
   status       PaymentStatus @default(PENDING)
-  recordedById String?       // staff who marked cash as paid
-  recordedBy   StaffUser?    @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  recordedById String? // the admin account that checked or recorded it
+  recordedBy   AdminUser?    @relation(fields: [recordedById], references: [id], onDelete: SetNull)
   createdAt    DateTime      @default(now())
   paidAt       DateTime?
+  auditEvents  AuditEvent[]
 
+  /// Client's proof of a MoMo payment, in the PRIVATE bucket (admin-only route). Deleted with personal data.
+  receiptPath       String?
+  /// "image/webp" (photos are cleaned and re-encoded) or "application/pdf".
+  receiptType       String?
+  /// What the admin found in Huza's MoMo statement when approving.
+  amountReceivedRwf Int?
+  /// Shown to the client on the tracking page when the payment is not accepted.
+  rejectNote        String?
+
+  // Manual MoMo: provider "manual", providerRef "momo:<transaction ID>", so
+  // the same MoMo transaction can never be used for two payments.
+  // Also (db_rules migration): at most one PENDING or SUCCEEDED payment per
+  // order and kind, and amountPaidRwf can never exceed totalRwf.
   @@unique([provider, providerRef])
   @@index([orderId])
 }
@@ -366,7 +436,83 @@ model Settings {
   email                     String?
   address                   String?
   openingHours              String?
+  /// Google Maps link to the shop, for the Contact page (src/lib/contact/map-link.ts).
+  mapUrl                    String?
+  /// Where admin alerts (new order, payment to check, new message...) are
+  /// emailed. Empty: the admin login email.
+  alertEmail                String?
+  /// OFF until staff order management is ready and zones/payment details are
+  /// entered. While off, order forms are closed and the server refuses orders.
+  ordersOpen                Boolean         @default(false)
+  /// Huza's MTN MoMo number and account name for manual payments. Entered by
+  /// the director; the MoMo option is hidden while either is empty.
+  momoNumber                String?
+  momoAccountName           String?
+  /// Bank transfer is offered when all three are set (e.g. "Equity Bank").
+  bankName                  String?
+  bankAccountNumber         String?
+  bankAccountName           String?
+  /// Days after delivery a client may ask to exchange a ready-made outfit for
+  /// another size (Returns page). Null until the admin sets it: the Returns
+  /// page then says "within a few days". Copied onto each order at delivery.
+  exchangeDays              Int?
   updatedAt                 DateTime        @updatedAt
+}
+
+// ════════ AUDIT — append-only (a trigger blocks UPDATE and DELETE) ════════
+// Who did what, when: payment checks, status changes, quotes, stock, zones,
+// settings, staff accounts. NO client personal data: `detail` is written by
+// the app (codes, labels, amounts), never free text from clients.
+
+enum AuditAction {
+  ORDER_PLACED
+  ORDER_CONFIRMED
+  STATUS_CHANGED
+  ORDER_CANCELLED
+  DELIVERY_ASSIGNED
+  QUOTE_SENT
+  QUOTE_ACCEPTED
+  QUOTE_DECLINED
+  PAYMENT_SUBMITTED
+  PAYMENT_VERIFIED
+  PAYMENT_REJECTED
+  PAYMENT_RECEIVED_AFTER_CANCEL // MoMo money found after the order was cancelled: not counted, refund by hand
+  CASH_RECORDED
+  STOCK_CHANGED
+  SET_ACTIVE_CHANGED
+  ZONE_CHANGED
+  SETTINGS_CHANGED
+  STAFF_CHANGED
+  NOTE_ADDED
+  REFUND_RECORDED
+  REFUND_CLOSED // the admin decided nothing more will be refunded on a cancelled order
+  OUTFIT_CHANGED // outfit added, edited, published/hidden, photos, deleted
+  TEMPLATE_CHANGED // measurement template added, new version, deleted
+  OCCASION_CHANGED
+}
+
+model AuditEvent {
+  id               String       @id @default(cuid())
+  action           AuditAction
+  orderId          String?
+  order            Order?       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId        String?
+  payment          Payment?     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  /// Plain ids (no foreign key), so the rows never need updating.
+  measurementSetId String?
+  targetId         String?
+  fromStatus       OrderStatus?
+  toStatus         OrderStatus?
+  amountRwf        Int?
+  detail           String?
+  /// The admin account that did it; null = the client (on the tracking
+  /// page) or the system (cron jobs). The column keeps its old name.
+  staffId          String?
+  staff            AdminUser?   @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  createdAt        DateTime     @default(now())
+
+  @@index([orderId, createdAt])
+  @@index([createdAt])
 }
 
 /// Fixed-window counters for rate limiting (tracking lookup, staff login,
@@ -379,4 +525,76 @@ model RateLimitBucket {
 
   @@id([key, windowStart])
   @@index([windowStart])
+}
+
+/// Internal note on an order, written from the admin account, never shown to
+/// the client. Notes may mention client details, so the personal-data
+/// deletion job deletes them with the rest (src/lib/privacy/purge.ts).
+model StaffNote {
+  id        String    @id @default(cuid())
+  orderId   String
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  staffId   String // the admin account (column keeps its old name)
+  staff     AdminUser @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  text      String
+  createdAt DateTime  @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+// ════════ NOTIFICATIONS (Step 7) — outbox ════════
+// A row is written in the SAME transaction as the order change it is about,
+// then sent after the response (and retried by the daily job). It holds NO
+// phone number, email or message text: the recipient and text are worked out
+// when sending, so once the client's details are deleted nothing more can be
+// sent to them. See src/lib/notify/.
+
+enum NotificationChannel {
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED // gave up after the last attempt
+  SKIPPED // nobody to send to (no email given, details deleted, channel off)
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  event     String // e.g. "order_received", "price_ready" (src/lib/notify/events.ts)
+  toClient  Boolean // true: the client of the order; false: the admin
+  channel   NotificationChannel
+  status    NotificationStatus  @default(PENDING)
+  orderId   String?
+  order     Order?              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// Plain id of what a non-order alert is about (e.g. a requested-size group).
+  targetId  String?
+  amountRwf Int?
+  attempts  Int                 @default(0)
+  lastError String? // provider error code/text; never personal data
+  createdAt DateTime            @default(now())
+  sentAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([orderId])
+}
+
+// ════════ CONTACT MESSAGES — the Contact page's form ════════
+/// A message a visitor sent from the Contact page. Personal data (name,
+/// phone, message): deleted Settings.personalDataRetentionDays after it
+/// arrived, by the daily job (src/lib/contact/messages.ts).
+model ContactMessage {
+  id           String    @id @default(cuid())
+  topic        String // "outfit" | "order" | "custom" | "other" (src/lib/contact/messages.ts)
+  name         String
+  phone        String // E.164
+  message      String
+  trackingCode String?
+  createdAt    DateTime  @default(now())
+  handledAt    DateTime?
+
+  @@index([handledAt, createdAt])
+  @@index([createdAt])
 }

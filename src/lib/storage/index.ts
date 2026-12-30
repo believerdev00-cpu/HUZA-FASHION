@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { storageEnv } from "@/lib/env";
+import { isLocalDevStorage, localDevStorage } from "./local-dev";
 
 // Thin wrapper around Supabase Storage. All storage access goes through this
 // folder, so moving to another provider (S3, R2...) means changing only here.
@@ -19,13 +20,16 @@ export const BUCKETS = {
   [CUSTOM_DESIGN_BUCKET]: {
     public: false,
     fileSizeLimit: 10 * 1024 * 1024, // must match MAX_UPLOAD_BYTES in custom-design-photos.ts
-    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"],
+    // PDFs: MoMo payment receipts only (src/lib/storage/payment-receipts.ts).
+    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"],
   },
 } as const;
 
 let client: SupabaseClient | undefined;
 
-export function storage() {
+export function storage(): SupabaseClient["storage"] {
+  // Development only (refuses to run in production): files on local disk.
+  if (isLocalDevStorage()) return localDevStorage as unknown as SupabaseClient["storage"];
   if (!client) {
     const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = storageEnv();
     client = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -50,11 +54,4 @@ export async function downloadFile(bucket: string, path: string): Promise<Buffer
   const { data, error } = await storage().from(bucket).download(path);
   if (error || !data) throw new Error(`Could not download ${path} from ${bucket}: ${error?.message}`);
   return Buffer.from(await data.arrayBuffer());
-}
-
-/** A link that works for a few minutes, for staff to view a private photo. */
-export async function signedViewUrl(bucket: string, path: string, expiresInSeconds = 300) {
-  const { data, error } = await storage().from(bucket).createSignedUrl(path, expiresInSeconds);
-  if (error || !data) throw new Error(`Could not sign ${path}: ${error?.message}`);
-  return data.signedUrl;
 }

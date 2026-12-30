@@ -98,13 +98,26 @@ export function isStagingPath(path: string): boolean {
 
 /** Step 3: clean copy for the order, original deleted. Returns the stored path. */
 export async function processIncomingPhoto(stagingPath: string, orderId: string): Promise<string> {
+  const { path } = await moveCleanCopy(stagingPath, CUSTOM_DESIGN_BUCKET, `orders/${orderId}/${randomUUID()}.webp`);
+  return path;
+}
+
+/**
+ * Checks and re-encodes a staged upload, stores the clean WebP at
+ * bucket/finalPath and deletes the original. Also used for Collection
+ * photos (admin uploads go through the same private staging area).
+ */
+export async function moveCleanCopy(
+  stagingPath: string,
+  bucket: string,
+  finalPath: string,
+): Promise<{ path: string; width: number; height: number }> {
   if (!isStagingPath(stagingPath)) throw new InvalidPhotoError("Unknown upload.");
   const original = await downloadFile(CUSTOM_DESIGN_BUCKET, stagingPath);
   try {
     const clean = await sanitizePhoto(original);
-    const finalPath = `orders/${orderId}/${randomUUID()}.webp`;
-    await uploadFile(CUSTOM_DESIGN_BUCKET, finalPath, clean.data, "image/webp");
-    return finalPath;
+    await uploadFile(bucket, finalPath, clean.data, "image/webp");
+    return { path: finalPath, width: clean.width, height: clean.height };
   } finally {
     await removeFiles(CUSTOM_DESIGN_BUCKET, [stagingPath]);
   }

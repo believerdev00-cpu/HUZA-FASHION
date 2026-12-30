@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OG_BASE, SITE_NAME } from "@/lib/share";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -15,7 +16,13 @@ export async function generateMetadata({ params }: PageProps<"/collection/[slug]
   return {
     title: outfit.name,
     description: outfit.description,
-    openGraph: outfit.photos[0] ? { images: [{ url: outfit.photos[0].url, alt: outfit.photos[0].alt }] } : undefined,
+    // The outfit's own photo when shared; without one, the Collection's branded card.
+    openGraph: {
+      ...OG_BASE,
+      title: `${outfit.name} · ${SITE_NAME}`,
+      description: outfit.description,
+      ...(outfit.photos[0] ? { images: [{ url: outfit.photos[0].url, alt: outfit.photos[0].alt }] } : {}),
+    },
   };
 }
 
@@ -24,7 +31,7 @@ export async function generateMetadata({ params }: PageProps<"/collection/[slug]
 // <Suspense> so the shared page shell can be served instantly.
 export default function OutfitPage({ params }: PageProps<"/collection/[slug]">) {
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-6">
+    <main className="container-page py-10 sm:py-14">
       <Link href="/collection" className="text-sm text-muted hover:text-foreground">
         ← Collection
       </Link>
@@ -55,12 +62,17 @@ async function OutfitDetails({ params }: { params: Params }) {
       </div>
 
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight">{outfit.name}</h1>
+        <h1 className="text-4xl sm:text-5xl">{outfit.name}</h1>
         <p className="mt-2 text-xl">{formatRwf(outfit.priceRwf)}</p>
         <p className="mt-4 text-muted">{outfit.description}</p>
+        {!outfit.sizesOnly && (
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Fabric</dt>
-          <dd>{outfit.fabric}</dd>
+          {outfit.fabric && (
+            <>
+              <dt className="text-muted">Fabric</dt>
+              <dd>{outfit.fabric}</dd>
+            </>
+          )}
           <dt className="text-muted">For</dt>
           <dd>{AUDIENCE_LABEL[outfit.audience]}</dd>
           {outfit.occasions.length > 0 && (
@@ -70,8 +82,12 @@ async function OutfitDetails({ params }: { params: Params }) {
             </>
           )}
         </dl>
+        )}
 
         <SizePicker
+          slug={outfit.slug}
+          name={outfit.name}
+          sizesOnly={outfit.sizesOnly}
           templateName={outfit.templateName}
           fields={outfit.fields}
           sets={outfit.sets}

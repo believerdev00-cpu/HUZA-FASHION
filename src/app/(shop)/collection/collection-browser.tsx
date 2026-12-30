@@ -17,7 +17,7 @@ export function CollectionBrowser({ outfits, fitMarginCm }: { outfits: CatalogOu
   const [fitsOnly, setFitsOnly] = useState(false);
 
   const audiences = useMemo(
-    () => (Object.keys(AUDIENCE_LABEL) as AudienceKey[]).filter((a) => outfits.some((o) => o.audience === a)),
+    () => (Object.keys(AUDIENCE_LABEL) as AudienceKey[]).filter((a) => outfits.some((o) => !o.sizesOnly && o.audience === a)),
     [outfits],
   );
   const occasions = useMemo(() => {
@@ -40,7 +40,7 @@ export function CollectionBrowser({ outfits, fitMarginCm }: { outfits: CatalogOu
   const showFitFilter = ready && hasAny;
   const shown = outfits.filter(
     (o) =>
-      (audience === ALL || o.audience === audience) &&
+      (audience === ALL || o.sizesOnly || o.audience === audience) &&
       (occasion === ALL || o.occasions.some((oc) => oc.slug === occasion)) &&
       (!fitsOnly || !showFitFilter || fits.get(o.slug)?.kind === "fits"),
   );

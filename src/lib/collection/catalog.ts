@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { parseTemplateFields, type TemplateFields } from "@/lib/collection/templates";
 import type { AudienceKey } from "@/lib/format";
-import { OUTFIT_BUCKET } from "@/lib/storage";
+import { outfitPhotoUrl } from "@/lib/collection/photo-url";
+import { ALWAYS_AVAILABLE } from "@/lib/collection/one-size";
 
 // Read-only Collection data for the client pages. Results are cached for a
 // few minutes and tagged, so admin edits and orders (which change stock) can
@@ -35,6 +36,8 @@ export type CatalogOutfit = {
   photos: CatalogPhoto[];
   templateName: string;
   fields: TemplateFields;
+  /** Added with the simple form: sizes are names only (no measurements, fabric or audience). */
+  sizesOnly: boolean;
   sets: CatalogSet[];
 };
 
@@ -45,8 +48,12 @@ export type ShopInfo = {
   email: string | null;
   address: string | null;
   openingHours: string | null;
+  mapUrl: string | null;
   fitMarginCm: number;
   depositPercent: number;
+  retentionDays: number;
+  /** Days after delivery for a ready-made size exchange; null = not set yet. */
+  exchangeDays: number | null;
 };
 
 // Without a database (e.g. `next build` on a machine with no .env), wait for
@@ -76,6 +83,7 @@ export async function getFitTemplates(): Promise<{ name: string; fields: Templat
   const outfits = await getCollection();
   const byName = new Map<string, Map<string, string>>();
   for (const o of outfits) {
+    if (o.fields.length === 0) continue; // sold by size name only
     // An outfit may use an older version of a template; the form asks for
     // every key any version uses, so all of them can be matched.
     const fields = byName.get(o.templateName) ?? new Map<string, string>();
@@ -103,8 +111,9 @@ async function loadCollection(): Promise<CatalogOutfit[]> {
     },
   });
 
-  const base = publicPhotoBase();
-  return outfits.map((o) => ({
+  return outfits.map((o) => {
+    const sizesOnly = parseTemplateFields(o.template.fields).length === 0;
+    return {
     slug: o.slug,
     name: o.name,
     description: o.description,
@@ -113,22 +122,21 @@ async function loadCollection(): Promise<CatalogOutfit[]> {
     priceRwf: o.priceRwf,
     featured: o.featured,
     occasions: o.occasions,
-    photos: base
-      ? o.photos.map((p) => ({
-          url: `${base}/${p.storagePath.split("/").map(encodeURIComponent).join("/")}`,
-          alt: p.alt,
-          width: p.width,
-          height: p.height,
-        }))
-      : [],
+    photos: o.photos.flatMap((p) => {
+      const url = outfitPhotoUrl(p.storagePath);
+      return url ? [{ url, alt: p.alt, width: p.width, height: p.height }] : [];
+    }),
     templateName: o.template.name,
     fields: parseTemplateFields(o.template.fields),
+    sizesOnly,
     sets: o.sets.map((s) => ({
       label: s.label,
       measurements: s.measurements as Record<string, number>,
-      stockAvailable: s.stockAvailable,
+      // Simple-form outfits don't count stock: always available.
+      stockAvailable: sizesOnly ? ALWAYS_AVAILABLE : s.stockAvailable,
     })),
-  }));
+    };
+  });
 }
 
 async function loadShopInfo(): Promise<ShopInfo> {
@@ -144,13 +152,53 @@ async function loadShopInfo(): Promise<ShopInfo> {
     email: s.email,
     address: s.address,
     openingHours: s.openingHours,
+    mapUrl: s.mapUrl,
     fitMarginCm: s.fitMarginCm,
     depositPercent: s.depositPercent,
+    retentionDays: s.personalDataRetentionDays,
+    exchangeDays: s.exchangeDays,
   };
 }
 
-/** Public URL prefix of the Collection photo bucket, or null when storage isn't configured. */
-function publicPhotoBase(): string | null {
-  const url = process.env.SUPABASE_URL?.replace(/\/+$/, "");
-  return url ? `${url}/storage/v1/object/public/${OUTFIT_BUCKET}` : null;
+
+// ─── Order options (Step 3) ─────────────────────────────────────────────
+// What the order forms need. Cached with SHOP_TAG: the admin refreshes it
+// (updateTag) whenever settings or delivery zones change. The server action
+// that places an order re-checks everything against the database.
+
+export type OrderOptions = {
+  ordersOpen: boolean;
+  zones: { id: string; name: string; feeRwf: number }[];
+  readyMadeMethods: ("CASH_ON_DELIVERY" | "MTN_MOMO" | "BANK_TRANSFER")[];
+  momoConfigured: boolean;
+  depositPercent: number;
+  retentionDays: number;
+  maxPhotos: number;
+};
+
+export async function getOrderOptions(): Promise<OrderOptions> {
+  await whenDatabaseConfigured();
+  return loadOrderOptions();
+}
+
+async function loadOrderOptions(): Promise<OrderOptions> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(SHOP_TAG);
+
+  const { readyMadeMethods, isMomoConfigured } = await import("@/lib/orders/place");
+  const { MAX_PHOTOS_PER_ORDER } = await import("@/lib/storage/custom-design-photos");
+  const [s, zones] = await Promise.all([
+    getSettings(),
+    db().deliveryZone.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, feeRwf: true } }),
+  ]);
+  return {
+    ordersOpen: s.ordersOpen,
+    zones,
+    readyMadeMethods: readyMadeMethods(s) as OrderOptions["readyMadeMethods"],
+    momoConfigured: isMomoConfigured(s),
+    depositPercent: s.depositPercent,
+    retentionDays: s.personalDataRetentionDays,
+    maxPhotos: MAX_PHOTOS_PER_ORDER,
+  };
 }

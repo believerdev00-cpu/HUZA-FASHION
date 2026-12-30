@@ -1,5 +1,7 @@
 import { db, type Tx } from "@/lib/db";
+import { audit } from "@/lib/audit";
 import {
+  AuditAction,
   CancelReason,
   OrderStatus,
   ReservationStatus,
@@ -99,10 +101,11 @@ export type CancelResult = {
 export async function cancelOrder(
   orderId: string,
   reason: CancelReason,
-  opts: { onlyIfUnconfirmed?: boolean; now?: Date } = {},
+  opts: { onlyIfUnconfirmed?: boolean; now?: Date; staffId?: string | null } = {},
 ): Promise<CancelResult> {
   const now = opts.now ?? new Date();
   return db().$transaction(async (tx) => {
+    const before = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } });
     const updated = await tx.order.updateMany({
       where: {
         id: orderId,
@@ -112,6 +115,11 @@ export async function cancelOrder(
       data: { status: OrderStatus.CANCELLED, cancelledAt: now, cancelReason: reason },
     });
     if (updated.count === 0) return { cancelled: false, released: [] };
+
+    // Money the client already paid now has to go back (or be settled by the
+    // admin): see src/lib/orders/refunds.ts. One statement, on the row this
+    // transaction just locked, so it can't miss a payment checked meanwhile.
+    await tx.$executeRaw`UPDATE "Order" SET "refundDueRwf" = "amountPaidRwf" WHERE "id" = ${orderId}`;
 
     const released = await tx.stockReservation.updateManyAndReturn({
       where: {
@@ -127,6 +135,15 @@ export async function cancelOrder(
         data: { stockAvailable: { increment: r.quantity } },
       });
     }
+    // Audited in the same transaction (staffId null = a scheduled job).
+    await audit(tx, {
+      action: AuditAction.ORDER_CANCELLED,
+      staffId: opts.staffId ?? null,
+      orderId,
+      fromStatus: before?.status,
+      toStatus: OrderStatus.CANCELLED,
+      detail: `${reason}${released.length ? `, ${released.reduce((n, r) => n + r.quantity, 0)} piece(s) back in stock` : ""}`,
+    });
     return { cancelled: true, released };
   });
 }
@@ -146,6 +163,10 @@ export async function releaseExpiredHolds(
       status: ReservationStatus.HELD,
       expiresAt: { lt: now },
       ...(opts.measurementSetId ? { measurementSetId: opts.measurementSetId } : {}),
+      // A client who submitted a MoMo transaction ID is not cancelled while
+      // staff are still verifying it. If staff reject it, the hold expires
+      // on the next run.
+      order: { payments: { none: { status: "PENDING" } } },
     },
     select: { orderId: true },
     distinct: ["orderId"],

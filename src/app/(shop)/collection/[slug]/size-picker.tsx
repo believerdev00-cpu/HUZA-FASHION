@@ -6,18 +6,28 @@ import type { CatalogSet } from "@/lib/collection/catalog";
 import { matchSets, type FitField } from "@/lib/collection/fit";
 import { stockLabel } from "@/lib/format";
 import { useFitProfile } from "@/components/use-fit-profile";
+import { useCart } from "@/components/use-cart";
+import { ONE_SIZE, sizeText } from "@/lib/collection/one-size";
 
 /**
- * The ready sizes (measurement sets) of one outfit, with the ones that fit
- * the client highlighted. Uses the measurements saved in this browser only.
+ * The ready sizes of one outfit and the Add to cart button. Sizes with
+ * measurements show them, with the ones that fit the client highlighted
+ * (measurements saved in this browser only); "sizes only" outfits show just
+ * the size names.
  */
 export function SizePicker({
+  slug,
+  name,
+  sizesOnly,
   templateName,
   fields,
   sets,
   fitMarginCm,
   depositPercent,
 }: {
+  slug: string;
+  name: string;
+  sizesOnly: boolean;
   templateName: string;
   fields: FitField[];
   sets: CatalogSet[];
@@ -31,6 +41,67 @@ export function SizePicker({
   const result = ready ? matchSets(profile, templateName, fields, inStock, fitMarginCm) : null;
   const fitting = result?.kind === "fits" ? result.labels : [];
   const selected = chosen ?? fitting[0] ?? null;
+  const cart = useCart();
+  const [added, setAdded] = useState<"added" | "full" | "failed" | null>(null);
+
+  if (sizesOnly) {
+    // Always available (stock not counted). One size: nothing to choose.
+    const oneSize = sets.length === 1 && sets[0]!.label === ONE_SIZE;
+    const pick = oneSize || sets.length === 1 ? sets[0]!.label : selected;
+    return (
+      <section aria-labelledby="sizes" className="mt-8">
+        {!oneSize && (
+          <h2 id="sizes" className="font-semibold">
+            Size
+          </h2>
+        )}
+        {sets.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">No sizes available right now.</p>
+        ) : oneSize ? (
+          <p id="sizes" className="text-sm text-muted">
+            One size
+          </p>
+        ) : (
+          <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Size">
+            {sets.map((s) => {
+              const available = s.stockAvailable > 0;
+              return (
+                <label
+                  key={s.label}
+                  className={
+                    "flex min-h-11 items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 transition-colors has-[:checked]:border-brand has-[:checked]:bg-brand/10 " +
+                    (available ? "cursor-pointer hover:border-brand/50" : "opacity-50")
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="size"
+                    value={s.label}
+                    disabled={!available}
+                    checked={pick === s.label}
+                    onChange={() => {
+                      setChosen(s.label);
+                      setAdded(null);
+                    }}
+                    className="size-4"
+                  />
+                  <span className="font-medium">{s.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+        <AddToCart
+          slug={slug}
+          name={name}
+          size={pick}
+          canBuy={sets.length > 0}
+          added={added}
+          onAdd={(size) => setAdded(cart.add(slug, size))}
+        />
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="sizes" className="mt-8">
@@ -77,7 +148,10 @@ export function SizePicker({
                           value={s.label}
                           disabled={!available}
                           checked={isSelected}
-                          onChange={() => setChosen(s.label)}
+                          onChange={() => {
+                            setChosen(s.label);
+                            setAdded(null);
+                          }}
                           className="size-4"
                         />
                         {s.label}
@@ -102,20 +176,59 @@ export function SizePicker({
 
       <FitMessage ready={ready} hasAny={hasAny} result={result} templateName={templateName} />
 
-      <div className="mt-6 grid gap-3">
-        <button
-          type="button"
-          disabled
-          className="rounded-md bg-brand px-5 py-3 font-medium text-brand-foreground disabled:opacity-50"
+      <AddToCart
+        slug={slug}
+        name={name}
+        size={selected}
+        canBuy={inStock.length > 0}
+        added={added}
+        onAdd={(size) => setAdded(cart.add(slug, size))}
+      />
+      <div className="mt-3 grid gap-3">
+        <Link
+          href={`/order/${slug}?sewn=1`}
+          className="btn-outline border-border bg-surface hover:border-brand hover:text-brand"
         >
-          {selected ? `Order size ${selected}` : "Choose a size"}
-        </button>
-        <button type="button" disabled className="rounded-md border border-border bg-surface px-5 py-3 font-medium disabled:opacity-50">
           Sew it in my measurements · {depositPercent}% deposit
-        </button>
-        <p className="text-center text-xs text-muted">Online ordering opens soon.</p>
+        </Link>
       </div>
     </section>
+  );
+}
+
+function AddToCart({
+  name,
+  size,
+  canBuy,
+  added,
+  onAdd,
+}: {
+  slug: string;
+  name: string;
+  size: string | null;
+  canBuy: boolean;
+  added: "added" | "full" | "failed" | null;
+  onAdd: (size: string) => void;
+}) {
+  if (!canBuy) return <p className="mt-6 text-sm text-muted">Sold out for now.</p>;
+  return (
+    <div className="mt-6 grid gap-2">
+      <button type="button" disabled={!size} onClick={() => size && onAdd(size)} className={"btn-primary " + (size ? "" : "opacity-50")}>
+        {size ? (size === ONE_SIZE ? "Add to cart" : `Add to cart · ${sizeText(size)}`) : "Choose a size"}
+      </button>
+      <p aria-live="polite" className="min-h-6 text-sm">
+        {added === "added" && (
+          <>
+            <span className="text-green-800">✓ {name}{size && size !== ONE_SIZE ? `, ${sizeText(size)},` : ""} is in your cart.</span>{" "}
+            <Link href="/cart" className="font-medium text-brand underline underline-offset-4">
+              View cart
+            </Link>
+          </>
+        )}
+        {added === "full" && <span className="text-red-800">Your cart is full (10 different items). Remove one first.</span>}
+        {added === "failed" && <span className="text-red-800">This browser blocked the cart. Turn off private mode and try again.</span>}
+      </p>
+    </div>
   );
 }
 
@@ -131,7 +244,7 @@ function FitMessage({
   templateName: string;
 }) {
   if (!ready || !result) return null;
-  const box = "mt-4 rounded-lg border border-border bg-surface p-3 text-sm";
+  const box = "mt-4 rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] p-3 text-sm";
 
   if (!hasAny || result.kind === "incomplete") {
     const missing = result.kind === "incomplete" && hasAny ? result.missing.map((f) => f.label.toLowerCase()) : null;
